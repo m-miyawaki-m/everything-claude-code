@@ -2,7 +2,7 @@
 
 2026-12-12 ｜ [#13](https://github.com/m-miyawaki-m/everything-claude-code/issues/13) ｜ 調査した公式版 [4adeee6](https://github.com/affaan-m/ECC/tree/4adeee6732a12d1540f49a4d50a38ce8c97f9a53)
 
-fork 宛ての PR で必ず通す自動チェックを追加し、`fork` ブランチの保護設定案をまとめる。目的は「必須チェックを満たせば AI がマージできる」条件を GitHub 上で機能させること。保護設定はまだ適用していない。
+fork 宛ての PR で必ず通す自動チェックを追加し、`fork` ブランチの保護設定案をまとめる。目的は「必須チェックを満たせば AI がマージできる」条件を GitHub 上で機能させること。保護設定は 2026-12-12 に進行役が下記の推奨どおり適用した（記録は [#13](https://github.com/m-miyawaki-m/everything-claude-code/issues/13)）。
 
 ## 必須チェック
 
@@ -46,7 +46,9 @@ fork の既定ブランチは `main`、Actions は有効（すべてのアクシ
 
 そのほか、[taste-skills.yml](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/.github/workflows/taste-skills.yml#L3-L9) と [npmscan.yml](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/.github/workflows/npmscan.yml#L12-L17) は base を限定しない `pull_request` で、対象パスが変わったときだけ起動する。独自領域だけの PR では起動しないが、本家を取り込む同期 PR では起動しうる。npmscan は依存ファイルを外部サービスへ送信する。
 
-## 保護設定の推奨（未適用）
+## 保護設定（2026-12-12 適用済み）
+
+下記の推奨どおり、2026-12-12 に進行役が `fork` と `main` に適用した。適用結果は #13 に記録している。現在の値は `gh api repos/m-miyawaki-m/everything-claude-code/branches/fork/protection` で確認できる。
 
 ### fork ブランチ
 
@@ -54,7 +56,7 @@ fork の既定ブランチは `main`、Actions は有効（すべてのアクシ
 |---|---|---|
 | PR を必須にする | 有効、承認数 0 | 直接 push を禁止する。個人リポジトリでは PR 作成者が自分の PR を承認できず、AI も所有者のトークンで動くため、承認数を1以上にすると誰もマージできない |
 | 必須チェック | `official-files-unchanged`、`fork-docs-links`。発行元を GitHub Actions（app_id 15368）に固定 | 他の経路から同名のステータスを送ってもチェックを満たせないようにする |
-| 最新の base を必須にする（strict） | 有効 | 並行 PR のマージ後、古い base で通った結果のままマージしない。AI は `gh pr update-branch` で更新してから再実行を待つ |
+| 最新の base を必須にする（strict） | 有効 | 並行 PR のマージ後、古い base で通った結果のままマージしない。更新は `gh api -X PUT repos/<R>/pulls/<N>/update-branch` で行い、チェックの再実行を待つ（`gh pr update-branch` は gh 2.45 に無い） |
 | 管理者にも適用（enforce_admins） | 有効 | 有効な間は、所有者のトークンでも `gh pr merge --admin` でチェックを迂回できない。ただし同じトークンを持つ AI はこの設定自体を外せる（「AI がマージする場合の制約」を参照） |
 | 強制 push・削除 | 禁止 | 履歴の書き換えと誤削除を防ぐ |
 | コードオーナーのレビュー | 無効 | 公式の [CODEOWNERS](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/.github/CODEOWNERS) は本家の保守者だけを指定しており、fork では意味のあるコードオーナーにならない。公式ファイルなので変更もできない。有効にした場合の挙動（マージできなくなるか、何も強制されないか）は未検証 |
@@ -120,11 +122,17 @@ EOF
         "Bash(gh api *--method DELETE*/protection*)",
         "Bash(gh api */protection*-X DELETE*)",
         "Bash(gh api */protection*--method DELETE*)",
-        "Bash(gh pr merge *--admin*)"
+        "Bash(gh pr merge *--admin*)",
+        "Bash(gh api *-X PUT*/pulls/*/merge*)",
+        "Bash(gh api *--method PUT*/pulls/*/merge*)",
+        "Bash(gh api */pulls/*/merge*-X PUT*)",
+        "Bash(gh api */pulls/*/merge*--method PUT*)"
       ]
     }
   }
   ```
+
+  REST のマージ（`PUT pulls/<N>/merge`）は、所有者手順のマージブロックで使う経路なので、あわせて止める。AI の通常のマージは `--admin` を付けない `gh pr merge` なので、この設定の影響を受けない。
 
   この方法はコマンド文字列との一致で判定するため、引数の書き方を変えたり、`curl` など別の手段を使ったりすれば迂回できる。誤操作を減らすための措置で、完全な防止にはならない。
 - base との衝突がある PR は仮マージを作れず、チェックが起動しない。必須チェックが未完了のままになるため、マージもされない。
@@ -155,39 +163,84 @@ EOF
 
 ### 機構を変える PR を所有者がマージする手順
 
-保護設定（`enforce_admins` 有効）を適用した後の手順。AI はこの手順を実行しない（運用上の約束）。所有者が差分と独立レビューの結果を確認してから実行する。外すのは管理者への適用だけで、必須チェック・PR 必須・強制 push 禁止などの他の設定は残る。
+保護設定（`enforce_admins` 有効）が適用されている前提の手順。AI はこの手順を実行しない（運用上の約束）。所有者が差分と独立レビューの結果を確認してから実行する。外すのは管理者への適用だけで、必須チェック・PR 必須・強制 push 禁止などの他の設定は残る。
+
+手順は「確認」と「マージ」の2つのブロックに分かれる。**確認ブロックの出力を目で確かめ、条件を満たした場合だけマージブロックを貼り付ける。** 2つのブロックは同じシェルで実行し、変数 `R`・`N`・`SHA` を引き継ぐ。
+
+**確認ブロック（手順0）**
 
 ```sh
 R=m-miyawaki-m/everything-claude-code
-N=<PR番号>
+N=   # PR 番号を入れる（例: N=25）
+OLD=$(gh api repos/$R/pulls/$N -q .head.sha)
 
-# 0. PR を最新の fork に追従させ、チェックの再実行が終わるのを待つ（strict のため、古い base の結果ではマージできない）
-gh pr update-branch $N --repo $R
-sleep 15
-gh pr checks $N --repo $R --watch
-SHA=$(gh pr view $N --repo $R --json headRefOid -q .headRefOid)
+# 0-1. PR を最新の fork に追従させる（strict のため、古い base の結果ではマージできない）
+#      gh 2.45 には gh pr update-branch が無いため REST API を使う。
+#      202「Updating pull request branch.」なら非同期で base がマージされる。
+#      422「There are no new commits on the base branch.」はすでに最新という意味で、正常（gh api の終了コードは1になる）
+gh api -X PUT repos/$R/pulls/$N/update-branch
 
-#    失敗の理由が「チェック機構の変更」だけであることを確かめる
-#    fork-docs-links が success、official-files-unchanged だけが failure であること
+# 0-2. マージ対象の head を決める。0-1 が 202 なら、OLD と違う SHA が表示されるまで数秒おきに再実行する
+SHA=$(gh api repos/$R/pulls/$N -q .head.sha); echo "head: $OLD -> $SHA"
+
+# 0-3. その head で2つの必須チェックがすべて完了するまで待ち、結果を表示する
+#      最大5分（10秒×30回）で打ち切る。打ち切った場合は下の表示が success・failure にならないので中止する
+i=0
+until [ "$(gh api repos/$R/commits/$SHA/check-runs \
+  -q '[.check_runs[] | select(.app.id == 15368)] | (length >= 2 and all(.status == "completed"))')" = true ] \
+  || [ $((i += 1)) -gt 30 ]; do
+  sleep 10
+done
 gh api repos/$R/commits/$SHA/check-runs \
   -q '.check_runs[] | select(.app.id == 15368) | [.name, .conclusion] | @tsv'
-#    エラー行が「チェック機構が変更されている」だけであること。
-#    「公式ファイルが変更されている」「本家 main の履歴にない」「解決できない」が一つでもあれば中止する
+
+# 0-4. 失敗の理由を確かめる
 RUN=$(gh run list --repo $R --workflow fork-guard.yml --commit $SHA --json databaseId -q '.[0].databaseId')
 gh run view $RUN --repo $R --log-failed | grep -F '##[error]'
-
-# 1. 管理者への適用を一時的に外す
-gh api -X DELETE repos/$R/branches/fork/protection/enforce_admins
-
-# 2. 失敗している必須チェックを管理者権限で迂回してマージする（#11 と同じくスカッシュ）
-gh pr merge $N --repo $R --squash --admin
-
-# 3. 直ちに管理者への適用を戻し、true であることを確認する
-gh api -X POST repos/$R/branches/fork/protection/enforce_admins
-gh api repos/$R/branches/fork/protection/enforce_admins -q .enabled
 ```
 
-手順0の `gh pr update-branch` は、PR がすでに最新なら何もせずに終わる。`gh pr checks --watch` は、チェックが失敗すると終了コード1で終わるが、この手順では想定どおりの結果である。手順0の条件を満たさなければ、手順1以降に進まない。手順0では、check-runs API と run ログの取得方法を検証用 PR #20 の実行で確認した。最後の `##[error]Process completed with exit code 1.` は終了コードの行なので無視する。手順2が失敗した場合も、必ず手順3を実行して設定を戻す。実行した日時・PR・戻した結果を #13 か対象 Issue に記録する。保護設定を適用する前は、チェックの失敗はマージを止めない。それでも、この種の PR は所有者の確認なしにマージしない運用とする。
+マージブロックに進む条件は次の3つ。一つでも満たさなければ中止する。
+
+- 0-2 で表示された head が、0-1 の結果と合っている（202 なら OLD と違う、422 なら OLD と同じ）。
+- 0-3 で `fork-docs-links` が success、`official-files-unchanged` だけが failure と表示される。
+- 0-4 のエラー行が「チェック機構が変更されている」だけである。「公式ファイルが変更されている」「本家 main の履歴にない」「解決できない」が一つでもあれば中止する。最後の `##[error]Process completed with exit code 1.` は終了コードの行なので無視する。
+
+**マージブロック（手順1〜3）**
+
+```sh
+restore() {
+  gh api -X POST repos/$R/branches/fork/protection/enforce_admins >/dev/null
+  gh api repos/$R/branches/fork/protection/enforce_admins -q .enabled
+}
+
+# 1. N と SHA が空でないことを確かめ、管理者への適用を外し、成功した場合だけ
+# 2. 確認した head（$SHA）に固定してスカッシュマージする
+#    変数が空なら何も外さずに止まる（下の restore は true を表示するだけ）
+#    head が $SHA から変わっていれば、マージは失敗する（409）
+[ -n "$N" ] && [ -n "$SHA" ] \
+  && gh api -X DELETE repos/$R/branches/fork/protection/enforce_admins \
+  && gh api -X PUT repos/$R/pulls/$N/merge -f merge_method=squash -f sha="$SHA"
+
+# 3. マージの成否にかかわらず必ず戻す。true と表示されることを確かめる
+restore
+```
+
+- `restore` が true を表示しない場合や、シェルが途中で切れた場合は、Web 画面で直ちに戻す。リポジトリの Settings > Branches で `fork` のルールの Edit を開き、「Do not allow bypassing the above settings」にチェックを入れて Save する。そのあと `gh api repos/$R/branches/fork/protection/enforce_admins -q .enabled` が true を返すことを確かめる。
+- マージには `gh pr merge` ではなく REST を使う。gh 2.45 の `gh pr merge` は、Projects (classic) の GraphQL エラーが出るかを確認できていない。また、要件を満たさない PR では自動マージの予約に切り替わることがある。gh で行う場合は `gh pr merge $N --repo $R --squash --admin --match-head-commit "$SHA"` とし、head を固定する。
+- `enforce_admins` を外した状態で、REST のマージが管理者として必須チェックを迂回できるかは未検証。最初の実機確認は #25 で行う。
+- 実行した日時・PR・`restore` の結果を #13 か対象 Issue に記録し、進行役が保護設定を GET で確認する。
+
+#### gh のバージョン差
+
+手順は gh 2.45.0 で確かめた。
+
+| 操作 | gh 2.45 での状況 | 対応 |
+|---|---|---|
+| `gh pr update-branch` | 存在しない（unknown command） | REST の `PUT repos/<R>/pulls/<N>/update-branch` を使う。PR がすでに最新なら HTTP 422「There are no new commits on the base branch.」でエラー表示と終了コード1になるが、PR は変わらず正常（#25 で確認） |
+| `gh pr checks --watch` | 存在するが、update-branch 直後は新しい head のチェックが未登録で「no checks reported」と表示されたり、古い head の結果を見たりすることがある | 手順では使わず、head を固定して check-runs API で完了を待つ |
+| `gh pr view --json`、`gh run list --commit`、`gh run view --log-failed` | 存在する（`--help` で確認） | そのまま使う |
+| `gh pr edit`、`--json` を付けない `gh pr view`・`gh issue view` | Projects (classic) の廃止に伴う GraphQL エラーで失敗する | 本文の更新は `gh api -X PATCH repos/<R>/pulls/<N> -F body=@<ファイル>`、表示は `--json` を付けて使う |
+| `gh pr merge --admin --match-head-commit` | フラグは存在する。実行時に同じ GraphQL エラーが出るかは未確認 | 手順では REST の `PUT repos/<R>/pulls/<N>/merge`（`sha` 指定）を使う |
 
 ## 検証
 
@@ -205,8 +258,7 @@ gh api repos/$R/branches/fork/protection/enforce_admins -q .enabled
 
 ## 未検証・残件
 
-- 保護設定の適用と、適用後に AI がマージできるか（チェック未完了・失敗時に止まるか）の確認。
+- 保護設定の適用後、チェック機構を変える PR がマージできない状態（mergeable_state=blocked）になることは、#24 で API から確認した。`gh pr merge` の試行はしていない。
 - PR Burst Guard の startup_failure の原因の確定、`main` での公式 CI 失敗の原因。
-- #19 のマージ後に、チェック機構を変える検証用 PR で `official-files-unchanged` が失敗すること（#19 自体は導入時のため対象外）。
-- 所有者のマージ手順（`enforce_admins` の一時解除と復帰）の実機での確認。
+- 所有者のマージ手順（update-branch が実際にマージを作る場合、`enforce_admins` の一時解除、REST による迂回マージ、復帰）の実機確認。#25 が最初の対象。
 - ページ内アンカー（`#節名`）と外部 URL のリンク切れは検査しない。
