@@ -117,6 +117,14 @@ Issue #14 ｜ 2026-12-12 ｜ 対象ブランチ `fork` ｜ 確認した Herdr 0.
 
    タイムアウトや `agent_prompt_stalled` で戻っても、依頼が届いていないとは限らない。`herdr agent get` と `agent read` で状態を確かめてから、再送するか決める。
 
+5. セッション ID を控える。ペインが閉じたあとは `agent get` で引けなくなるため、起動の直後に控える（[#37](https://github.com/m-miyawaki-m/everything-claude-code/issues/37)）。
+
+   ```sh
+   herdr agent get ecc-w〈番号〉 | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const a=JSON.parse(s).result.agent;console.log(a.name,a.agent_session&&a.agent_session.value,a.cwd)})'
+   ```
+
+   `agent_session.value` がセッション ID（UUID）。作業担当の中からは環境変数 `CLAUDE_CODE_SESSION_ID` でも読める（同じ値であることを確かめた）。控えは進行役の手元の作業メモに置き、Issue には書かない。ID が分からなくなっても、起動時の `-n ecc-w〈番号〉` の名前で `claude --resume ecc-w〈番号〉` を試せる（`claude --help` の記載による。未検証）。同じ名前のセッションが複数あれば一覧から選ぶことになるため、ID を優先する。
+
 ### 監視
 
 ```sh
