@@ -1,0 +1,42 @@
+# フォーク独自のワークフロー（公式には存在しない）。設計: FORK_FEATURES/FORK_FEATURE_13/README.md
+# fork 宛ての PR で、公式ファイルが変更されていないことと、独自文書のリンク切れがないことを確かめる。
+name: Fork Guard
+
+on:
+  pull_request:
+    branches: [fork]
+
+concurrency:
+  group: fork-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  official-files:
+    # この name が必須チェック名になる。変えるときは保護設定も同時に変える。
+    name: official-files-unchanged
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # 公式 ci.yml と同じ固定 SHA。履歴全体と origin/main を取得し、PR のマージ結果を検査する。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check official files are unchanged from main
+        run: node FORK_FEATURES/FORK_FEATURE_13/fork-guard.js official-files origin/main HEAD
+
+  fork-docs:
+    name: fork-docs-links
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Self-test the checker
+        run: node FORK_FEATURES/FORK_FEATURE_13/fork-guard.test.js
+      - name: Check relative links in fork documents
+        run: node FORK_FEATURES/FORK_FEATURE_13/fork-guard.js links
