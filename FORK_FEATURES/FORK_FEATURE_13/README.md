@@ -184,8 +184,11 @@ gh api -X PUT repos/$R/pulls/$N/update-branch
 SHA=$(gh api repos/$R/pulls/$N -q .head.sha); echo "head: $OLD -> $SHA"
 
 # 0-3. その head で2つの必須チェックがすべて完了するまで待ち、結果を表示する
+#      最大5分（10秒×30回）で打ち切る。打ち切った場合は下の表示が success・failure にならないので中止する
+i=0
 until [ "$(gh api repos/$R/commits/$SHA/check-runs \
-  -q '[.check_runs[] | select(.app.id == 15368)] | (length >= 2 and all(.status == "completed"))')" = true ]; do
+  -q '[.check_runs[] | select(.app.id == 15368)] | (length >= 2 and all(.status == "completed"))')" = true ] \
+  || [ $((i += 1)) -gt 30 ]; do
   sleep 10
 done
 gh api repos/$R/commits/$SHA/check-runs \
@@ -210,9 +213,12 @@ restore() {
   gh api repos/$R/branches/fork/protection/enforce_admins -q .enabled
 }
 
-# 1. 管理者への適用を外し、成功した場合だけ 2. 確認した head（$SHA）に固定してスカッシュマージする
+# 1. N と SHA が空でないことを確かめ、管理者への適用を外し、成功した場合だけ
+# 2. 確認した head（$SHA）に固定してスカッシュマージする
+#    変数が空なら何も外さずに止まる（下の restore は true を表示するだけ）
 #    head が $SHA から変わっていれば、マージは失敗する（409）
-gh api -X DELETE repos/$R/branches/fork/protection/enforce_admins \
+[ -n "$N" ] && [ -n "$SHA" ] \
+  && gh api -X DELETE repos/$R/branches/fork/protection/enforce_admins \
   && gh api -X PUT repos/$R/pulls/$N/merge -f merge_method=squash -f sha="$SHA"
 
 # 3. マージの成否にかかわらず必ず戻す。true と表示されることを確かめる
