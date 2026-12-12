@@ -68,13 +68,14 @@ P="〈埋めた依頼文のファイル〉"
 O="〈結果を保存するファイル〉"
 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p --setting-sources "" --permission-mode dontAsk \
   --allowedTools "$ALLOW" --disallowedTools "$DENY" \
-  --output-format json "$(cat "$P")" > "$O"
+  --output-format json "$(cat "$P")" < /dev/null > "$O"
 node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(j.session_id);console.log(j.result)' "$O"
 ```
 
 - 出力の1行目がセッション ID、以降がレビュー結果。セッション ID は再レビューに使うため Issue か手元に控える。
 - 再レビューは同じフラグに `--resume 〈セッション ID〉` を加え、`request-rereview.md` を渡す。前回の文脈が引き継がれることを確認した（スクリプトでの確認は下の「検証」）。
 - 結果ファイルは `>` で先に空のまま作られ、終了時に書かれる。空でないことで待つ場合は、スクリプトのように一時ファイルに書いてから移す。
+- `< /dev/null` で標準入力を閉じる。端末から実行すると、`claude -p` が「no stdin data received in 3s」と警告し、3秒待ってから進む（2.1.346 で確認）。
 - **`--setting-sources ""` は必須。** これがないとユーザー設定などの `permissions.allow` が許可に加わる。`dontAsk` でもこれらの規則で許可された呼び出しは実行される（同上）。試験では、ユーザー設定に `Bash(git *)` と `Bash(rm *)` がある環境で、このフラグを外すと `rm` と `git tag` が実行された。付けると両方とも拒否された。
 - `--setting-sources ""` は user・project・local のすべての設定を外す。そのため、設定ファイルとそのフック、CLAUDE.md と `.claude/rules/`、スキル・コマンド・サブエージェントが、ユーザーとプロジェクトの両方で読み込まれない（[公式: settingSources](https://code.claude.com/docs/en/agent-sdk/claude-code-features#control-filesystem-settings-with-settingsources)）。試験でも、プロジェクトの CLAUDE.md は文脈になかった。守らせたい規約は依頼文の「前提」に書いて渡す。
 - 一方で、自動メモリ、managed settings、`~/.claude.json`、claude.ai の MCP コネクタは `--setting-sources` に関係なく読み込まれる（[公式: settingSources が制御しないもの](https://code.claude.com/docs/en/agent-sdk/claude-code-features#what-settingsources-does-not-control)）。作成担当と同じチェックアウトで動かすと、作成担当が残したメモリがレビュー担当に入る。これを防ぐため `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` を付ける（同上）。MCP のツールは `DENY` の `mcp__*` で外す。

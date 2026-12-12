@@ -19,12 +19,13 @@ EXTRA="${REVIEW_ALLOW_EXTRA:-}"   # その回だけ許可を足す（README 参�
 [ -n "$EXTRA" ] && ALLOW="$ALLOW $EXTRA"
 
 # 結果は一時ファイルに書き、完了後に移す。途中で結果ファイルが空のまま存在することはない
+# 標準入力は閉じる（端末から実行すると claude -p が入力を3秒待つ警告を出すため）
 T="$O.part.$$"
 trap 'rm -f "$T"' EXIT
 if [ -n "$SID" ]; then set -- --resume "$SID"; else set --; fi
 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p --setting-sources "" --permission-mode dontAsk "$@" \
   --allowedTools "$ALLOW" --disallowedTools "$DENY" \
-  --output-format json "$(cat "$P")" > "$T"
+  --output-format json "$(cat "$P")" < /dev/null > "$T"
 RC=$?
 if [ ! -s "$T" ]; then echo "claude が結果を返さなかった（終了コード $RC）" >&2; exit 3; fi
 mv "$T" "$O"
