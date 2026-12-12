@@ -117,7 +117,7 @@ Issue #14 ｜ 2026-12-12 ｜ 対象ブランチ `fork` ｜ 確認した Herdr 0.
 
    タイムアウトや `agent_prompt_stalled` で戻っても、依頼が届いていないとは限らない。`herdr agent get` と `agent read` で状態を確かめてから、再送するか決める。
 
-5. セッション ID を控える。ペインが閉じたあとは `agent get` で引けなくなるため、起動の直後に控える（[#37](https://github.com/m-miyawaki-m/everything-claude-code/issues/37)）。
+5. セッション ID を控える。ペインが閉じたあとは `agent get` で引けなくなる可能性があるため（閉じたペインでは確かめていない）、起動の直後に控える（[#37](https://github.com/m-miyawaki-m/everything-claude-code/issues/37)）。
 
    ```sh
    herdr agent get ecc-w〈番号〉 | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const a=JSON.parse(s).result.agent;console.log(a.name,a.agent_session&&a.agent_session.value,a.cwd)})'
@@ -155,7 +155,7 @@ PR を作って待機中の担当は、修正依頼に備えてペインを開�
 
 ## 再起動後の復元
 
-進行役や作業担当のセッションが終わっても、GitHub の記録だけで各 Issue の状態を判定でき、宣言済みの Issue に重複して着手しない。手元の会話や Herdr のペインには頼らない。
+進行役や作業担当のセッションが終わっても、GitHub の記録だけで各 Issue の状態を判定でき、宣言済みの Issue に重複して着手しない。状態の判定には、手元の会話や Herdr のペインには頼らない。
 
 ```sh
 R=m-miyawaki-m/everything-claude-code
@@ -167,7 +167,7 @@ gh api repos/$R/issues/〈番号〉/comments --jq '.[] | .created_at + " " + (.b
 | 観測 | 状態 | 次の操作 |
 |---|---|---|
 | Issue が open で `issue-<番号>` も、それを head とする PR もない | 未着手 | `claim.sh` で宣言する |
-| ブランチがあり、着手コメントがあり、PR がない | 着手済み（作業中か中断） | `agent list` に担当がいれば続ける。いなければ同じブランチで担当を起動し直す。宣言し直さない |
+| ブランチがあり、着手コメントがあり、PR がない | 着手済み（作業中か中断） | `agent list` に担当がいれば続ける。いなければ、控えたセッション ID があれば「作業担当の再開」で再開し、なければ同じブランチで担当を起動し直す。宣言し直さない |
 | ブランチがあり、着手コメントがない | 宣言の直後に中断 | 進行役が確かめ、着手コメントを補うか、取り下げる |
 | PR が open | レビュー・修正中 | [FORK_FEATURE_15](../FORK_FEATURE_15/README.md) の流れに戻る。承認可の SHA と PR の head を照合する |
 | PR がマージ済みで Issue が open | 完了待ち | 進行役が完了条件を確かめて閉じる |
@@ -184,10 +184,10 @@ PR と Issue の対応は、PR の head ブランチ名 `issue-<番号>` と本�
 2. 同じ担当名で、`--resume` を付けて起動する。`--fork-session` は付けない（付けると新しいセッション ID になり、控えと合わなくなる）。
 
    ```sh
-   herdr agent start ecc-w〈番号〉 --kind claude --pane 〈ペイン ID〉 -- --permission-mode auto --resume 〈セッション ID〉
+   herdr agent start ecc-w〈番号〉 --kind claude --pane 〈ペイン ID〉 --timeout 120000 -- --permission-mode auto --resume 〈セッション ID〉
    ```
 
-   #37 の再開では、新しいペインの Claude Code が `claude --permission-mode auto --resume 〈セッション ID〉` で動き、`agent list` に担当名 `ecc-w〈番号〉` で出た。
+   #37 の再開で進行役が実際にこの形で起動し、元と同じセッション ID で再開できた（[進行役の実行記録](https://github.com/m-miyawaki-m/everything-claude-code/issues/37#issuecomment-7653067590)）。担当名は `agent start` の引数で付き、`claude` の `-n` は使っていない。
 
 3. 再開を伝える。何が中断したかは担当自身も分からないため、確かめる順を依頼に含める。
 
