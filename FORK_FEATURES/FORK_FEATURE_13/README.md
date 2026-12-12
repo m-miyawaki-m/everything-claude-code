@@ -122,11 +122,17 @@ EOF
         "Bash(gh api *--method DELETE*/protection*)",
         "Bash(gh api */protection*-X DELETE*)",
         "Bash(gh api */protection*--method DELETE*)",
-        "Bash(gh pr merge *--admin*)"
+        "Bash(gh pr merge *--admin*)",
+        "Bash(gh api *-X PUT*/pulls/*/merge*)",
+        "Bash(gh api *--method PUT*/pulls/*/merge*)",
+        "Bash(gh api */pulls/*/merge*-X PUT*)",
+        "Bash(gh api */pulls/*/merge*--method PUT*)"
       ]
     }
   }
   ```
+
+  REST のマージ（`PUT pulls/<N>/merge`）は、所有者手順のマージブロックで使う経路なので、あわせて止める。AI の通常のマージは `--admin` を付けない `gh pr merge` なので、この設定の影響を受けない。
 
   この方法はコマンド文字列との一致で判定するため、引数の書き方を変えたり、`curl` など別の手段を使ったりすれば迂回できる。誤操作を減らすための措置で、完全な防止にはならない。
 - base との衝突がある PR は仮マージを作れず、チェックが起動しない。必須チェックが未完了のままになるため、マージもされない。
