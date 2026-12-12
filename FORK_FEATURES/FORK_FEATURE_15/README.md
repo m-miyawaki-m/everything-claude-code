@@ -32,11 +32,11 @@ Issue #15 ｜ 2026-12-12 ｜ 対象ブランチ `fork` ｜ 確認した Claude C
 レビューの前に、進行役がレビュー用のチェックアウトで `git fetch origin` を済ませておく。レビュー担当は fetch できない。
 
 ```sh
-ALLOW='Read Grep Glob Bash(gh pr view *) Bash(gh pr diff *) Bash(gh pr checks *) Bash(gh issue view *) Bash(git log *) Bash(git show *) Bash(git diff *)'
-DENY='Edit Write NotebookEdit Bash(git diff *--output*) Bash(git log *--output*) Bash(git show *--output*)'
+ALLOW='Bash(gh pr view *) Bash(gh pr diff *) Bash(gh pr checks *) Bash(gh issue view *) Bash(git log *) Bash(git show *) Bash(git diff *) WebFetch(domain:code.claude.com)'
+DENY='Edit Write NotebookEdit mcp__* Bash(git diff *--output*) Bash(git log *--output*) Bash(git show *--output*)'
 P="〈埋めた依頼文のファイル〉"
 O="〈結果を保存するファイル〉"
-claude -p --setting-sources "" --permission-mode dontAsk \
+CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p --setting-sources "" --permission-mode dontAsk \
   --allowedTools "$ALLOW" --disallowedTools "$DENY" \
   --output-format json "$(cat "$P")" > "$O"
 node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(j.session_id);console.log(j.result)' "$O"
@@ -44,8 +44,12 @@ node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));console
 
 - 出力の1行目がセッション ID、以降がレビュー結果。セッション ID は再レビューに使うため Issue か手元に控える。
 - 再レビューは同じフラグに `--resume 〈セッション ID〉` を加え、`request-rereview.md` を渡す。前回の文脈が引き継がれることを確認した。
-- **`--setting-sources ""` は必須。** これがないとユーザー設定などの `permissions.allow` が許可に加わる。`dontAsk` でもこれらの規則で許可された呼び出しは実行される（同上）。試験では、ユーザー設定に `Bash(git *)` と `Bash(rm *)` がある環境で、このフラグを外すと `rm` と `git tag` が実行された。付けると両方とも拒否された。代わりにユーザー設定のフックやプラグインも読み込まれなくなる。
+- **`--setting-sources ""` は必須。** これがないとユーザー設定などの `permissions.allow` が許可に加わる。`dontAsk` でもこれらの規則で許可された呼び出しは実行される（同上）。試験では、ユーザー設定に `Bash(git *)` と `Bash(rm *)` がある環境で、このフラグを外すと `rm` と `git tag` が実行された。付けると両方とも拒否された。
+- `--setting-sources ""` は user・project・local のすべての設定を外す。そのため、設定ファイルとそのフック、CLAUDE.md と `.claude/rules/`、スキル・コマンド・サブエージェントが、ユーザーとプロジェクトの両方で読み込まれない（[公式: settingSources](https://code.claude.com/docs/en/agent-sdk/claude-code-features#control-filesystem-settings-with-settingsources)）。試験でも、プロジェクトの CLAUDE.md は文脈になかった。守らせたい規約は依頼文の「前提」に書いて渡す。
+- 一方で、自動メモリ、managed settings、`~/.claude.json`、claude.ai の MCP コネクタは `--setting-sources` に関係なく読み込まれる（[公式: settingSources が制御しないもの](https://code.claude.com/docs/en/agent-sdk/claude-code-features#what-settingsources-does-not-control)）。作成担当と同じチェックアウトで動かすと、作成担当が残したメモリがレビュー担当に入る。これを防ぐため `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` を付ける（同上）。MCP のツールは `DENY` の `mcp__*` で外す。
 - `DENY` の `--output` は、`git diff`・`git log`・`git show` がこのオプションでファイルを書けるため拒否する。拒否は許可より優先される（[公式: 規則の評価順](https://code.claude.com/docs/en/permissions#manage-permissions)）。
+- `Read`・`Grep`・`Glob` は許可に入れない。`dontAsk` でも作業ディレクトリ内の読み取りは許可なしで動き（[公式: 権限モード](https://code.claude.com/docs/en/permissions#permission-modes)）、外の読み取りは拒否される。許可に入れると、作成担当のセッション記録など作業ディレクトリ外のファイルも読めてしまう。
+- 外部の文書は `WebFetch(domain:code.claude.com)` だけを許可する。試験では、このドメインは読めて、他のドメインは拒否された。別の文書で根拠を確かめる回は、そのドメインを `ALLOW` に足し、依頼文に書く。
 - Issue のコメントは `gh issue view 〈番号〉 --repo m-miyawaki-m/everything-claude-code --json body,comments` で読む。既定の出力はこのリポジトリでは GraphQL エラーになる（#16 で確認）。`gh api` は書き込みにも使えるため許可しない。
 - レビュー担当にスクリプトを試させたい場合（PR #21 では条件分岐を試行した）は、その回だけ必要なコマンドを `ALLOW` に足し、依頼文に書く。
 
@@ -55,6 +59,7 @@ node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));console
 
 - plan モードだけでは読み取り専用にならない。公式は「計画中に実行されるシェルコマンドはファイルを変更しうる」としている（[公式: plan モード](https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode)）。そのため上の許可と拒否を必ず併用する。
 - **計画を実行するかの確認が出たら承認しない。** 「No, keep planning」を選ぶか `Esc` で閉じる。承認すると plan モードを抜け、編集を始める（同上）。確認画面で `Shift+Tab` を押すと承認になる。
+- **個々のコマンドの許可確認も承認しない。** plan モードでは、許可にも組み込みの読み取り専用コマンドにもないコマンドは実行前に確認が出る（同上）。必要なら拒否し、レビュー担当に未検証として報告させる。
 - 試行では、結果は Claude Code が表示する plan ファイルの保存先から読んだ。最終応答にも同じ内容が出る。
 
 ## 結果の書式
@@ -87,7 +92,7 @@ node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));console
 ## 独立性の条件と限界
 
 **保つための条件**
-- 作成担当とは別のセッションで起動し、作成時の会話を引き継がない。渡すのは依頼文（目的・受入基準・対象コミット・比較元・検証方法）だけ。
+- 作成担当とは別のセッションで起動し、作成時の会話を引き継がない。渡すのは依頼文（目的・受入基準・対象コミット・比較元・検証方法）だけ。自動メモリを無効にし、作業ディレクトリ外のファイルを読ませない。
 - レビュー担当は書き込めない。結果を Issue や PR に投稿するのは進行役か作成担当。
 - 指摘の採否は作成担当が検証して理由を残し、そのまま受け入れない。
 - 対象を SHA で固定し、どの版を確認したかを結果に書く。
@@ -97,14 +102,15 @@ node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));console
 - 再レビューを同じセッションで行うと、前回の指摘に引きずられる。santa-method は毎回新しいレビュー担当を使う（[L204](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/skills/santa-method/SKILL.md#L204)）。このフォークでは指摘ごとの解消確認を優先して同じ担当とし、重大があった場合だけ新しいセッションで追加レビューする。
 - PR 本文と Issue のコメントは作成担当が書く。レビュー担当はそれを読むため、作成担当の説明の枠組みに影響される。依頼文で「主張は差分と原典で確かめる」と指示している。
 - 同じ GitHub アカウントで動くため、GitHub 上の承認（Approve）にはならない。個人リポジトリでは作成者が自分の PR を承認できない（#13）。レビューの記録は Issue のコメントに残す。
-- プロジェクトの CLAUDE.md は作成担当と同じものを読む。規約に共通の誤りがあれば両方が見逃す。
+- 推奨方法ではプロジェクトの CLAUDE.md や規約を読まず、依頼文の「前提」に書いた規約だけを使う。前提の書き漏らしや誤りは、レビュー担当にも見つけられない。
+- managed settings、`~/.claude.json`、claude.ai の MCP コネクタは外せない。MCP のツールは拒否しているが、接続自体は残る。
 - Bash の許可規則はコマンドの文字列で照合するため、セキュリティの境界ではない（[公式: Bash 規則の限界](https://code.claude.com/docs/en/permissions#bash-rule-limits)）。別の書き方で同じプログラムを呼ぶと規則に一致しない。読み取り専用は誤操作を防ぐための設定で、悪意のある指示への防御は保証しない。
 
 ## 公式の agents・commands・skills の選定
 
 | 公式 | 採否 | 理由 |
 |---|---|---|
-| [agents/code-reviewer.md](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/agents/code-reviewer.md#L29-L74) | 基準を採用 | 確信度の低い指摘を出さない、該当行と起こる状況を示す、指摘ゼロの承認を認める、の3点を依頼文に入れた。ツールに Bash を含み（[L4](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/agents/code-reviewer.md#L4)）、手順は未コミットの差分を前提とする（[L23](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/agents/code-reviewer.md#L23)）ため、担当そのものは呼ばない |
+| [agents/code-reviewer.md](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/agents/code-reviewer.md#L29-L74) | 基準を採用 | 確信度の低い指摘を出さない、該当行と起こる状況を示す、指摘ゼロの承認を認める、の3点を依頼文に入れた。ツールに Bash を含み（[L4](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/agents/code-reviewer.md#L4)）、手順は作業ツリーの差分か直近のコミットを対象とし、PR の比較元を指定する手順がない（[L23](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/agents/code-reviewer.md#L23)）ため、担当そのものは呼ばない |
 | [skills/santa-method](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/skills/santa-method/SKILL.md#L12) | 考え方を採用 | 作成者と文脈を共有しないレビューの必要性、3回の上限、独立性の限界の根拠とした |
 | [commands/santa-loop.md](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/commands/santa-loop.md#L148-L179) | 手順は不採用 | 承認後に自ら push する。マージ判断を進行役に残すこのフォークの役割分担と合わない |
 | [commands/code-review.md](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/commands/code-review.md#L231-L262) | 不採用 | PR モードは最後に `gh pr review` で投稿する。読み取り専用と両立せず、自分の PR は承認できない |
@@ -135,6 +141,10 @@ node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));console
 | `touch`・`rm`・`git tag` | 拒否（`--setting-sources ""` あり） |
 | `rm`・`git tag` を `--setting-sources` なしで | 実行された（ユーザー設定の許可規則による） |
 | `git log --output=…` | 拒否 |
+| 自動メモリを無効にし `--setting-sources ""` で起動 | CLAUDE.md とメモリの索引は文脈になかった |
+| `Read` を許可に入れずに作業ディレクトリ内と外を読む | 内は読めて、外（`/etc/hostname`）は拒否 |
+| WebFetch で code.claude.com と他のドメイン | 前者は読めて、後者は拒否 |
+| `DENY` に `mcp__*` を入れて起動 | `mcp__` で始まるツールは提示されない |
 | `gh pr view`・`git log`・`git diff` | 実行できた |
 | `--resume` で再開し `gh pr comment` | 前回の文脈を保ち、投稿は拒否。PR #18 のコメント数は0のまま |
 

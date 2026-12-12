@@ -22,7 +22,7 @@
 1. PR の本文と差分、対応 Issue の本文とコメントを読む。表示は `gh pr view 〈PR 番号〉 --repo m-miyawaki-m/everything-claude-code --json title,body,headRefOid,baseRefName,files`、`gh pr diff 〈PR 番号〉 --repo m-miyawaki-m/everything-claude-code`、`gh issue view 〈Issue 番号〉 --repo m-miyawaki-m/everything-claude-code --json body,comments` を使う。
 2. 受入基準ごとに、満たしているかと根拠を確認する。
 3. 変更ファイルが独自領域だけか確認する。
-4. 事実の主張と根拠リンクの正確さを確認する（SHA 固定リンクの行番号が内容と一致するか等）。未検証の断定がないか。
+4. 事実の主張と根拠リンクの正確さを確認する（SHA 固定リンクの行番号が内容と一致するか等）。未検証の断定がないか。外部の文書は許可されたドメインだけ読める。読めなかった根拠は「未検証事項」に書く。
 5. 初めて読む人にとって手順の抜けや誤解しやすい説明がないか。入口文書は概要と使い方に絞られているか。
 6. CI やワークフローがあれば、その結果（`gh pr checks`）とロジックの誤り。
 
