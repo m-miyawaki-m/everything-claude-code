@@ -1,5 +1,6 @@
 # フォーク独自のワークフロー（公式には存在しない）。設計: FORK_FEATURES/FORK_FEATURE_13/README.md
 # fork 宛ての PR で、公式ファイルが変更されていないことと、独自文書のリンク切れがないことを確かめる。
+# 注意: pull_request では PR 側のこの定義と判定コードが実行される。この限界と対策の選択肢は設計文書と #13 を参照。
 name: Fork Guard
 
 on:
@@ -25,8 +26,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # 比較元の main が本家の履歴上にあることを確かめるため、本家（公開）の main を取得する。
+      - name: Fetch upstream main
+        run: git fetch --no-tags https://github.com/affaan-m/ECC.git +refs/heads/main:refs/remotes/upstream/main
       - name: Check official files are unchanged from main
-        run: node FORK_FEATURES/FORK_FEATURE_13/fork-guard.js official-files origin/main HEAD
+        run: node FORK_FEATURES/FORK_FEATURE_13/fork-guard.js official-files origin/main HEAD upstream/main
 
   fork-docs:
     name: fork-docs-links

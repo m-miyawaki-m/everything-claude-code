@@ -10,12 +10,17 @@ const path = require('path');
 const guard = require('./fork-guard');
 
 let failed = 0;
+const tempDirs = [];
 function test(name, fn) {
   try { fn(); console.log(`ok   ${name}`); } catch (error) { failed++; console.log(`FAIL ${name}\n     ${error.message}`); }
+  // 各テストで作った一時ディレクトリを削除する。
+  while (tempDirs.length) fs.rmSync(tempDirs.pop(), { recursive: true, force: true });
 }
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'fork-guard-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fork-guard-'));
+  tempDirs.push(dir);
+  return dir;
 }
 
 function write(root, file, content) {
@@ -47,6 +52,9 @@ test('独自領域の判定', () => {
   assert.ok(!guard.isForkPath('README.md'));
   assert.ok(!guard.isForkPath('.github/workflows/ci.yml'));
   assert.ok(!guard.isForkPath('.github/workflows/fork-guard.yaml'));
+  assert.ok(!guard.isForkPath('.github/workflows/fork-other.yml'));
+  assert.ok(!guard.isForkPath('.github/workflows/sub/fork-guard.yml'));
+  assert.ok(!guard.isForkPath('.github/CODEOWNERS'));
   assert.ok(!guard.isForkPath('docs/FORK_README.md'));
   assert.ok(!guard.isForkPath('FORK_FEATURES'));
 });
@@ -68,6 +76,71 @@ test('独自領域だけの変更は違反なし', () => {
   const result = guard.officialChanges('main', 'HEAD', root);
   assert.strictEqual(result.changed.length, 2);
   assert.strictEqual(result.violations.length, 0);
+  assert.strictEqual(result.mergeBaseInUpstream, null);
+});
+
+test('独自ファイルを公式パスへ改名、.github 配下の追加・変更は違反', () => {
+  const root = initRepo();
+  write(root, '.github/CODEOWNERS', '* @someone\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'official github');
+  git(root, 'checkout', '-q', '-b', 'fork');
+  write(root, 'FORK_FEATURES/x.md', 'x\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'fork file');
+  fs.mkdirSync(path.join(root, 'docs'));
+  git(root, 'mv', 'FORK_FEATURES/x.md', 'docs/x.md');
+  write(root, '.github/CODEOWNERS', '* @other\n');
+  write(root, '.github/workflows/fork-other.yml', 'name: y\n');
+  write(root, '.github/workflows/sub/fork-x.yml', 'name: z\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'move and add');
+  const files = guard.officialChanges('main', 'HEAD', root).violations.map(entry => `${entry.status} ${entry.file}`).sort();
+  assert.deepStrictEqual(files, [
+    'A .github/workflows/fork-other.yml',
+    'A .github/workflows/sub/fork-x.yml',
+    'A docs/x.md',
+    'M .github/CODEOWNERS'
+  ]);
+});
+
+test('比較元が本家 main の履歴上にないと検出する', () => {
+  const root = initRepo();
+  git(root, 'branch', 'upstream');
+  // 所有者が main に直接 push した独自コミットを想定する。
+  write(root, 'README.md', 'tampered\n');
+  git(root, 'commit', '-q', '-am', 'direct push to main');
+  git(root, 'checkout', '-q', '-b', 'fork');
+  write(root, 'FORK_README.md', 'fork\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'fork');
+  const result = guard.officialChanges('main', 'HEAD', root, 'upstream');
+  assert.strictEqual(result.violations.length, 0);
+  assert.strictEqual(result.mergeBaseInUpstream, false);
+  git(root, 'checkout', '-q', 'upstream');
+  assert.strictEqual(guard.officialChanges('main', 'fork', root, 'main').mergeBaseInUpstream, true);
+});
+
+test('CLI の終了コード', () => {
+  const root = initRepo();
+  git(root, 'branch', 'upstream');
+  git(root, 'checkout', '-q', '-b', 'fork');
+  write(root, 'FORK_README.md', '[ok](README.md)\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'fork');
+  const cli = path.join(__dirname, 'fork-guard.js');
+  const status = args => {
+    try { execFileSync(process.execPath, [cli, ...args], { cwd: root, stdio: 'ignore' }); return 0; } catch (error) { return error.status; }
+  };
+  assert.strictEqual(status(['official-files', 'main', 'HEAD', 'upstream']), 0);
+  assert.strictEqual(status(['links']), 0);
+  assert.strictEqual(status(['unknown']), 1);
+  write(root, 'README.md', 'changed\n');
+  write(root, 'FORK_README.md', '[bad](MISSING.md)\n');
+  git(root, 'commit', '-q', '-am', 'break');
+  assert.strictEqual(status(['official-files', 'main', 'HEAD', 'upstream']), 1);
+  assert.strictEqual(status(['links']), 1);
+  assert.strictEqual(status(['official-files', 'no-such-ref', 'HEAD']), 1);
 });
 
 test('公式ファイルの変更・削除・改名は違反', () => {
@@ -106,7 +179,8 @@ test('コードブロックとインラインコード内のリンクは除外',
     '[c](nope.md)',
     '```',
     '![img](img/x.png "title")',
-    '[ref]: docs/ref.md'
+    '[ref]: docs/ref.md',
+    '[^1]: 脚注の本文はリンクではない'
   ].join('\n');
   assert.deepStrictEqual(guard.extractLinks(md).map(link => link.target), ['README.md', 'img/x.png', 'docs/ref.md']);
 });

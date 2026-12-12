@@ -2,8 +2,9 @@
 'use strict';
 
 // fork 宛て PR の必須チェック。.github/workflows/fork-guard.yml から呼ぶ。
-//   node fork-guard.js official-files [mainRef] [headRef]
+//   node fork-guard.js official-files [mainRef] [headRef] [upstreamRef]
 //     mainRef と headRef の merge-base から headRef までの差分に、独自領域以外のパスがあれば失敗する。
+//     upstreamRef（本家 main）を渡すと、merge-base が本家の履歴上にあることも確かめる。
 //   node fork-guard.js links
 //     FORK_README.md と FORK_FEATURES/ 配下の Markdown の相対リンク先が存在しなければ失敗する。
 // 依存パッケージなし。Node.js 18 以上。
@@ -12,11 +13,12 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-// 公式ファイル以外に変更してよいパス。ここを広げる変更はレビューで必ず確認する。
+// 公式ファイル以外に変更してよいパス。ワークフローは fork-guard.yml だけを許可する。
+// ここを広げる変更は、理由を PR に書いたうえでレビューで必ず確認する。
 const FORK_PATHS = [
   /^FORK_README\.md$/,
   /^FORK_FEATURES\//,
-  /^\.github\/workflows\/fork-[a-z0-9-]+\.yml$/
+  /^\.github\/workflows\/fork-guard\.yml$/
 ];
 
 function isForkPath(file) {
@@ -37,11 +39,23 @@ function parseNameStatus(output) {
   return entries;
 }
 
-function officialChanges(mainRef, headRef, cwd) {
+function isAncestor(ancestor, descendant, cwd) {
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', ancestor, descendant], { cwd, stdio: 'ignore' });
+    return true;
+  } catch (error) {
+    if (error.status === 1) return false;
+    throw error;
+  }
+}
+
+function officialChanges(mainRef, headRef, cwd, upstreamRef) {
   const mergeBase = git(['merge-base', mainRef, headRef], cwd).trim();
   const entries = parseNameStatus(git(['diff', '--name-status', '--no-renames', '-z', mergeBase, headRef], cwd));
   return {
     mergeBase,
+    // 所有者が main に直接 push した独自コミットを「公式」と誤認しないよう、本家の履歴上にあるか確かめる。
+    mergeBaseInUpstream: upstreamRef ? isAncestor(mergeBase, upstreamRef, cwd) : null,
     changed: entries,
     violations: entries.filter(entry => !isForkPath(entry.file))
   };
@@ -80,7 +94,8 @@ function extractLinks(markdown) {
     const inline = /!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g;
     let match;
     while ((match = inline.exec(text)) !== null) links.push({ target: match[1], line: index + 1 });
-    const reference = text.match(/^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$/);
+    // 脚注定義 [^1]: は参照リンクではないので除外する。
+    const reference = text.match(/^\s{0,3}\[(?!\^)[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$/);
     if (reference) links.push({ target: reference[1], line: index + 1 });
   });
   return links;
@@ -113,15 +128,19 @@ function brokenLinks(root) {
   return { docs, broken };
 }
 
-function runOfficialFiles(mainRef, headRef) {
-  const result = officialChanges(mainRef, headRef, process.cwd());
+function runOfficialFiles(mainRef, headRef, upstreamRef) {
+  const result = officialChanges(mainRef, headRef, process.cwd(), upstreamRef);
   console.log(`比較元 ${mainRef} と ${headRef} の merge-base: ${result.mergeBase}`);
+  if (upstreamRef) console.log(`merge-base が ${upstreamRef} の履歴上にある: ${result.mergeBaseInUpstream ? 'はい' : 'いいえ'}`);
+  if (result.mergeBaseInUpstream === false) {
+    console.log(`::error::比較元のコミット ${result.mergeBase} が本家 main の履歴にない。main に本家以外のコミットが入っている可能性がある。`);
+  }
   console.log(`変更ファイル ${result.changed.length} 件（独自領域外 ${result.violations.length} 件）`);
   for (const entry of result.changed) console.log(`  ${entry.status}\t${entry.file}`);
   for (const entry of result.violations) {
-    console.log(`::error file=${entry.file}::公式ファイルが変更されている（${entry.status}）。独自変更は FORK_README.md、FORK_FEATURES/、.github/workflows/fork-*.yml に限る。`);
+    console.log(`::error file=${entry.file}::公式ファイルが変更されている（${entry.status}）。独自変更は FORK_README.md、FORK_FEATURES/、.github/workflows/fork-guard.yml に限る。`);
   }
-  return result.violations.length === 0;
+  return result.violations.length === 0 && result.mergeBaseInUpstream !== false;
 }
 
 function runLinks() {
@@ -136,9 +155,9 @@ function runLinks() {
 
 function main(argv) {
   const [command, ...rest] = argv;
-  if (command === 'official-files') return runOfficialFiles(rest[0] || 'origin/main', rest[1] || 'HEAD');
+  if (command === 'official-files') return runOfficialFiles(rest[0] || 'origin/main', rest[1] || 'HEAD', rest[2]);
   if (command === 'links') return runLinks();
-  console.error('使い方: node fork-guard.js official-files [mainRef] [headRef] | links');
+  console.error('使い方: node fork-guard.js official-files [mainRef] [headRef] [upstreamRef] | links');
   return false;
 }
 
@@ -148,4 +167,4 @@ if (require.main === module) {
   process.exit(ok ? 0 : 1);
 }
 
-module.exports = { FORK_PATHS, isForkPath, parseNameStatus, officialChanges, listForkDocs, extractLinks, resolveLocalTarget, brokenLinks };
+module.exports = { FORK_PATHS, isForkPath, parseNameStatus, isAncestor, officialChanges, listForkDocs, extractLinks, resolveLocalTarget, brokenLinks };
