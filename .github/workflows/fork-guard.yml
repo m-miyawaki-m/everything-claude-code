@@ -1,0 +1,49 @@
+# フォーク独自のワークフロー（公式には存在しない）。設計: FORK_FEATURES/FORK_FEATURE_13/README.md
+# fork 宛ての PR で、公式ファイルが変更されていないことと、独自文書のリンク切れがないことを確かめる。
+# 注意: pull_request では PR 側のこの定義と判定コードが実行される。そのため、この定義と判定コードを変える PR は
+# official-files-unchanged を失敗させ、所有者の明示的な操作でマージする（設計文書と #13 を参照）。
+name: Fork Guard
+
+on:
+  pull_request:
+    branches: [fork]
+
+concurrency:
+  group: fork-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  official-files:
+    # この name が必須チェック名になる。変えるときは保護設定も同時に変える。
+    name: official-files-unchanged
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # 公式 ci.yml と同じ固定 SHA。履歴全体と origin/main を取得し、PR のマージ結果を検査する。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # 比較元の main が本家の履歴上にあることを確かめるため、本家（公開）の main を取得する。
+      - name: Fetch upstream main
+        run: git fetch --no-tags https://github.com/affaan-m/ECC.git +refs/heads/main:refs/remotes/upstream/main
+      # HEAD は PR の仮マージ結果で、第1親 HEAD^1 が base（fork）の先端。
+      # base に fork-guard.yml があれば、チェック機構（本ファイルと FORK_FEATURE_13/）を変える PR を失敗させる。
+      - name: Check official files are unchanged from main
+        run: node FORK_FEATURES/FORK_FEATURE_13/fork-guard.js official-files origin/main HEAD upstream/main HEAD^1
+
+  fork-docs:
+    name: fork-docs-links
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Self-test the checker
+        run: node FORK_FEATURES/FORK_FEATURE_13/fork-guard.test.js
+      - name: Check relative links in fork documents
+        run: node FORK_FEATURES/FORK_FEATURE_13/fork-guard.js links
