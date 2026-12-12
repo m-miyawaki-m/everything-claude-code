@@ -214,3 +214,4 @@ if (require.main === module) {
 }
 
 module.exports = { FORK_PATHS, GUARD_PATHS, isForkPath, isGuardPath, resolveCommit, guardChanges, parseNameStatus, isAncestor, officialChanges, listForkDocs, extractLinks, resolveLocalTarget, brokenLinks };
+// 検証用（#13）: チェック機構の変更検出を確かめる一時的なコメント。マージしない。
