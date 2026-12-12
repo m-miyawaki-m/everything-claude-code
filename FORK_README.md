@@ -6,7 +6,7 @@ ECC は、AI に開発を頼むときの手順、専門担当、作業規約、�
 
 - **全体像を知りたい** → 下の「構造」を読むだけでよい。インストール不要。
 - **手元で試したい** → 使っている AI の導入方法を一つ選び、「最初の一件」へ進む。
-- **開発を自動化したい** → 最後の「自律化の調査」を参照。現時点では公式資料と定義ファイルを確認した段階。運用の設計は第2マイルストーンで進めている。
+- **開発を自動化したい** → 最後の「自律化の調査」と「独自の開発基盤」を参照。
 
 ## 始める前に
 
@@ -91,20 +91,21 @@ Codex なら引用符の中身に「まず計画だけを提示して」を添�
 
 [continuous-agent-loop](skills/continuous-agent-loop/SKILL.md) は CI・PR 管理向けに `continuous-pr`、依存関係のある仕様分解向けに `rfc-dag` を案内している。[loop-start](commands/loop-start.md) の役割は停止条件を含む準備と起動・監視コマンドの提示。導入だけで Issue 選択からマージまで動くことは確認していない。
 
-次の実験では、独立した A・B と A のマージに依存する C を用意する。AI が A の PR を作成し、別セッションでレビュー、指摘修正、再検証まで進める。CI 待ちに B を開始し、B が仕様確認で止まっても、A が受入基準・必須チェック・承認条件を満たせば AI がマージする。このフォークで実験する場合、PR のマージ先はすべて `fork` とし、更新後の `fork` から C を一度だけ開始できれば合格とする。
+そこで公式の仕組みを補う独自の開発基盤をこのフォークで設計し、実験で確かめた（第2マイルストーン、[実験結果](https://github.com/m-miyawaki-m/everything-claude-code/issues/17#issuecomment-7652797989)）。独立した A・B と A に依存する C で、B が所有者の判断待ちの間も A が進み、AI が A と C をレビュー・マージした。重複着手と依存の無視は 0 件だった。未確認の点もある：Herdr 自体の再起動後の復元、実作業での3件並行、修正3回で止める条件（今回は発生しなかった）。
 
-### 第2マイルストーン ｜ 実験の前に決めること
+### 独自の開発基盤 ｜ Issue からマージまでの使い方
 
-| Issue | 決めること |
-|---|---|
-| [#12](https://github.com/m-miyawaki-m/everything-claude-code/issues/12) | 入口文書（このファイル）の運用体制の更新 |
-| [#13](https://github.com/m-miyawaki-m/everything-claude-code/issues/13) | fork 宛て PR の必須チェックと保護設定（最優先） |
-| [#14](https://github.com/m-miyawaki-m/everything-claude-code/issues/14) | 作業の割り当て、重複着手の防止、並行実行の手順 |
-| [#15](https://github.com/m-miyawaki-m/everything-claude-code/issues/15) | 別セッションによる独立レビューの手順 |
-| [#16](https://github.com/m-miyawaki-m/everything-claude-code/issues/16) | Issue・PR の書式と判断待ちの記録方法 |
-| [#17](https://github.com/m-miyawaki-m/everything-claude-code/issues/17) | 上の実験の実施と判定（#13〜#16 の完了後） |
+進行役の Claude Code セッションが一つの Issue を次の順に進める。詳しい手順は各リンク先にある。
 
-進捗は各 Issue を参照。
+| 段階 | すること | 手順 |
+|---|---|---|
+| 1. 起票 | 目的・調査方針・完了条件を書式で書く。依存があれば記録する | [Issue・PR の書式](FORK_FEATURES/FORK_FEATURE_16/README.md) |
+| 2. 着手 | `claim.sh` で宣言する（同時に宣言しても一方だけ成功）。Herdr の別タブで作業担当を最大3件並行する | [割り当てと並行実行](FORK_FEATURES/FORK_FEATURE_14/README.md) |
+| 3. レビュー | 別セッションのレビュー担当を読み取り専用で起動し、指摘の採否を記録する。修正後は同じ担当が再確認する | [独立レビュー](FORK_FEATURES/FORK_FEATURE_15/README.md) |
+| 4. マージ | 必須チェック2件と最新の `fork` を満たせば AI がマージする。チェック機構を変える PR だけは所有者がマージする | [必須チェックと保護設定](FORK_FEATURES/FORK_FEATURE_13/README.md) |
+| 5. 判断待ち | 理由・判断してほしい点・再開条件を Issue に書き、独立した Issue を続ける | [書式](FORK_FEATURES/FORK_FEATURE_16/README.md) |
+
+**人間が関わる場面**は、判断待ちへの回答、チェック機構を変える PR のマージ、保護設定の変更の3つ。所有者の端末のローカル設定で、AI による保護設定の変更と管理者マージの主な手段を拒否している。この fork を clone した別の環境には効かず、`curl` など別の手段は止められない（[限界](FORK_FEATURES/FORK_FEATURE_13/README.md)、[#31](https://github.com/m-miyawaki-m/everything-claude-code/issues/31)）。
 
 ## 調査・開発は別セッションでレビューする
 
