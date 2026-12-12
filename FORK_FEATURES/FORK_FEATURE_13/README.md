@@ -136,6 +136,7 @@ EOF
 | #20（検証用、閉じた） | 公式 README.md の末尾に空白を1文字追加 | 失敗。`M README.md` を独自領域外として検出（[実行](https://github.com/m-miyawaki-m/everything-claude-code/actions/runs/48969562374)） | 成功 |
 | #20 の2回目の push | README.md を戻し、本書にリンク切れを追加 | 成功 | 失敗。`no-such-file.md` へのリンク切れを検出（[実行](https://github.com/m-miyawaki-m/everything-claude-code/actions/runs/48969612606)） |
 
+- レビュー指摘を反映した 4ac95c2 でも両方成功した。merge-base 4adeee6 が本家 main の履歴上にあることも確認し、自己テストもすべて成功した（[実行](https://github.com/m-miyawaki-m/everything-claude-code/actions/runs/48970855799)）。
 - 2つのチェックの発行元が GitHub Actions（app_id 15368、github-actions）であることを check-runs API で確認した。
 - 検証用の一時ブランチは削除し、#20 はマージせずに閉じた。
 
