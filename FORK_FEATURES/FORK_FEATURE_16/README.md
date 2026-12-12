@@ -17,18 +17,33 @@ Issue と PR の書き方をそろえ、人間が判断すべき点と AI が進
 
 ## 使い方
 
-書式を作業用の場所に写し、`〈〉` の部分を埋めてから渡す。`〈` が残っていないことを確かめてから投稿する。
+書式を作業用の場所に写し、`〈〉` の部分を埋めてから渡す。本文と題名に `〈` が残っていないことを確かめてから投稿する。
 
-```sh
-R=m-miyawaki-m/everything-claude-code
-B=$(mktemp)
-cp FORK_FEATURES/FORK_FEATURE_16/issue.md "$B"   # 編集して〈〉を埋める
-grep -n '〈' "$B" || gh issue create --repo "$R" --title "〈題名〉" --body-file "$B"
-```
+1. 写す。
 
-PR は `gh pr create --repo "$R" --base fork --title "〈題名〉" --body-file "$B"`、コメントは `gh issue comment 〈番号〉 --repo "$R" --body-file "$B"` で同じように渡す。書式のファイル自体は書き換えない。検査は記号そのものを探すため、本文で山括弧に触れるときは記号を書かずに言葉で表す。
+   ```sh
+   R=m-miyawaki-m/everything-claude-code
+   B=$(mktemp)
+   cp FORK_FEATURES/FORK_FEATURE_16/issue.md "$B"
+   ```
 
-投稿後に本文を直すときは `gh api -X PATCH repos/"$R"/pulls/〈番号〉 -F body=@"$B"`（Issue は `issues/〈番号〉`）を使う。2026-12-12 時点、このリポジトリでは `gh pr edit` と `gh issue view` が旧 Projects の廃止に伴う GraphQL エラーで失敗した。
+2. `"$B"` を編集して山括弧の部分をすべて埋め、題名を変数に入れる。
+
+   ```sh
+   T="題名をここに書く"
+   ```
+
+3. 本文と題名を検査し、未記入がなければ投稿する。
+
+   ```sh
+   if grep -n '〈' "$B" || printf '%s\n' "$T" | grep '〈'; then echo "未記入あり"; else gh issue create --repo "$R" --title "$T" --body-file "$B"; fi
+   ```
+
+PR は手順3の `gh issue create …` を `gh pr create --repo "$R" --base fork --title "$T" --body-file "$B"`、コメントは `gh issue comment 〈番号〉 --repo "$R" --body-file "$B"` に替える。書式のファイル自体は書き換えない。検査は記号そのものを探すため、本文で山括弧に触れるときは記号を書かずに言葉で表す。
+
+投稿後に本文を直すときは `gh api -X PATCH repos/"$R"/pulls/〈番号〉 -F body=@"$B"`（Issue は `issues/〈番号〉`）を使う。2026-12-12 時点、このリポジトリでは `gh pr edit` と、既定の出力の `gh issue view`・`gh pr view` が旧 Projects の廃止に伴う GraphQL エラーで失敗した。表示は `gh issue view 〈番号〉 --repo "$R" --json title,body,comments` のように `--json` で項目を指定すると読める。
+
+**Issue を閉じる**　PR の宛先は `fork` で、リポジトリの既定ブランチは `main` のため、PR 本文の `Closes` などのキーワードでは Issue が自動で閉じない。PR 本文には `Refs #番号` と書き、完了条件をすべて満たしたら進行役が手動で閉じる。
 
 ## 書き方の約束
 
@@ -36,7 +51,7 @@ PR は `gh pr create --repo "$R" --base fork --title "〈題名〉" --body-file 
 
 **根拠**　公式ファイルはコミット SHA を固定したリンクで示し、可能なら行番号まで付ける。フォーク内の決定は Issue 番号で示す。資料だけで確認したことと、実行して確認したことを分け、実行していないことは「未検証」と書く。
 
-**完了条件**　1行に1条件のチェックボックスで書く。「〈対象〉が〈観測できる状態〉である」と書き、確認方法を添える。「検討する」「整理する」のように、満たしたかを第三者が判定できない書き方は避ける。PR では Issue の完了条件をそのまま写し、条件ごとに満たした根拠を書く。
+**完了条件**　Issue と PR では「完了条件」と書き、この文書の「受入条件」も同じものを指す。1行に1条件のチェックボックスで書く。「〈対象〉が〈観測できる状態〉である」と書き、確認方法を添える。「検討する」「整理する」のように、満たしたかを第三者が判定できない書き方は避ける。PR では Issue の完了条件をそのまま写し、条件ごとに満たした根拠を書く。
 
 **前提の3区分**
 
@@ -58,5 +73,5 @@ PR は `gh pr create --repo "$R" --base fork --title "〈題名〉" --body-file 
 
 ## 未決事項
 
-- 判断待ちをラベルで一覧できるようにするか。ラベルの作成はリポジトリ設定の変更にあたるため、この Issue では扱わない。
+- 判断待ちをラベルで一覧できるようにするか。ラベルの作成はリポジトリ設定の変更にあたるため、この Issue では扱わない。当面は `gh search issues --repo "$R" "判断待ち in:comments" --state open` で、コメントに「判断待ち」を含む未完了の Issue を拾える。見出し以外の言及も拾うため、各 Issue で最後の判断待ちコメントに解除コメントが続いているかを確かめる。
 - 書式の妥当性は、この書式で作った Issue と PR を別セッションでレビューして確認する（#16 の完了条件）。
