@@ -2,7 +2,7 @@
 
 Issue #14 ｜ 2026-12-12 ｜ 対象ブランチ `fork` ｜ 確認した Herdr 0.9.5・gh 2.45.0 ｜ 調査した公式版 [4adeee6](https://github.com/affaan-m/ECC/tree/4adeee6732a12d1540f49a4d50a38ce8c97f9a53)
 
-進行役が Issue を作業担当に割り当て、同じ Issue に二重に着手しないための手順と、Herdr で最大3件を並行する手順を定める。**着手の宣言は、リモートにブランチ `issue-<番号>` を作ることとする。** 同名のブランチが既にあれば GitHub が作成を拒否するため、同時に宣言しても一方だけが成功する。人が読む記録として、成功した側が [#16 の着手コメント](../FORK_FEATURE_16/comment-start.md)を残す。
+進行役が Issue を作業担当に割り当て、同じ Issue に二重に着手しないための手順と、Herdr で最大3件を並行する手順を定める。**着手の宣言は、リモートにブランチ `issue-<番号>` を作ることとする。** 同名のブランチが既にあれば GitHub が作成を拒否する（422）。同時に宣言した場合も一方だけが成功することを、3並列×5回の試行で確かめた。人が読む記録として、成功した側が [#16 の着手コメント](../FORK_FEATURE_16/comment-start.md)を残す。
 
 ## ファイル
 
@@ -21,10 +21,10 @@ Issue #14 ｜ 2026-12-12 ｜ 対象ブランチ `fork` ｜ 確認した Herdr 0.
 | 担当者（assignee） | 両方成功する。全セッションが同じアカウントのため、誰が取ったかも区別できない | 不採用 |
 | ラベル | 両方成功する。付与は何度でも成功し、先に付いていても失敗しない | 不採用 |
 | 着手コメント | 両方投稿できる。「最も古いコメントが勝ち」と決めれば判定できるが、投稿後に読み直して負けた側が取り下げる2段階が要る | 記録として併用 |
-| 公式の [epic-claim](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/commands/epic-claim.md#L9-L20) | Issue を読み、未取得なら本文とラベルを書き換える（[actions.js L46-L81](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/scripts/lib/github-coordination/actions.js#L46-L81)）。読んでから書くまでの間に他方も読めば、両方成功する（確認は[state.js L209-L217](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/scripts/lib/github-coordination/state.js#L209-L217) のみ）。`coordination:*` ラベルの作成（[設定](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/config/github-native-coordination.json#L4-L16)）も要る | 不採用 |
-| **リモートブランチの作成** | **一方だけ成功する。** 2件目以降は `Reference already exists`（422）で失敗する | **採用** |
+| 公式の [epic-claim](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/commands/epic-claim.md#L9-L20) | Issue を読み、未取得なら本文とラベルを書き換える（[actions.js L46-L81](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/scripts/lib/github-coordination/actions.js#L46-L81)）。読んでから書くまでの間に他方も読めば、両方成功する（確認は [state.js L209-L217](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/scripts/lib/github-coordination/state.js#L209-L217) のみ）。公式自身もこの競合をコメントで認めている（[actions.js L37-L45](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/scripts/lib/github-coordination/actions.js#L37-L45)）。`coordination:*` ラベルの作成（[設定](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/config/github-native-coordination.json#L4-L16)）も要る | 不採用 |
+| **リモートブランチの作成** | **一方だけ成功した（試行）。** 2件目以降は `Reference already exists`（422）で失敗する | **採用** |
 
-担当者とラベルは試行で両方成功することを確かめた（後述の検証）。ブランチの作成には REST API の [Create a reference](https://docs.github.com/en/rest/git/refs#create-a-reference) を使う。`git push origin <SHA>:refs/heads/issue-<番号>` は使わない。同じ SHA を後から push すると `Everything up-to-date` で成功し、取得済みかを判別できない（試行で確認）。
+担当者とラベルは試行で両方成功することを確かめた（後述の検証）。ブランチの作成には REST API の [Create a reference](https://docs.github.com/en/rest/git/refs#create-a-reference) を使う。既存の ref への作成が 422 で失敗することは実行して確かめた。同時に作成したときの排他は、git の ref 更新が原子的であることに基づき、試行で確認した。ドキュメントが同時実行時の振る舞いまで保証しているかは確かめていない。`git push origin <SHA>:refs/heads/issue-<番号>` は使わない。同じ SHA を後から push すると `Everything up-to-date` で成功し、取得済みかを判別できない（試行で確認）。
 
 採用した方法の利点は、作業に必要なブランチがそのまま宣言になることと、リポジトリ設定（ラベルの作成など）を変えずに済むこと。ブランチの push では fork 宛ての必須チェック（[#13](../FORK_FEATURE_13/README.md)）は動かない（`pull_request` でだけ起動する）。
 
@@ -40,8 +40,8 @@ Issue #14 ｜ 2026-12-12 ｜ 対象ブランチ `fork` ｜ 確認した Herdr 0.
    |---|---|---|
    | 0 | 取得成功。`issue-<番号>` を最新の `fork` から作った | 手順2へ |
    | 1 | 他の担当が取得済み | 着手しない。別の Issue を選ぶ |
-   | 2 | 着手できない（閉じている、PR である、依存先が未完了） | 着手しない。依存先の完了を待つ |
-   | 3 | その他のエラー | 表示された確認コマンドで、ブランチができたかを確かめてから判断する。やみくもに再実行しない |
+   | 2 | 着手できない（閉じている、PR である、依存先が未完了、`issue-<番号>` を head とする PR が既にある） | 着手しない。依存先の完了を待つ。PR があるなら進行役が状況を確かめる |
+   | 3 | その他のエラー | 表示された確認コマンドでブランチの有無を確かめる。ブランチがあっても自分が作ったとは限らない（通信エラーの間に他者が作った可能性がある。同じ SHA から作るため中身では区別できない）。取得済み（他者の可能性あり）として扱い、Issue の着手コメントと進行役の割り当て記録で確かめてから着手する。やみくもに再実行しない |
 
 2. 宣言したブランチから作業用の worktree を作る。
 
@@ -52,9 +52,15 @@ Issue #14 ｜ 2026-12-12 ｜ 対象ブランチ `fork` ｜ 確認した Herdr 0.
 
 3. 作業担当を起動し（下の「Herdr で並行する」）、作業担当が最初に [comment-start.md](../FORK_FEATURE_16/comment-start.md) で着手コメントを残す。
 
-- **取り下げ**　PR を作る前に着手をやめる場合は、進行役が理由を Issue に書いてから `gh api -X DELETE repos/m-miyawaki-m/everything-claude-code/git/refs/heads/issue-〈番号〉` で削除する。PR を作った後は削除しない。
-- **マージ後の追加作業**　`issue-<番号>` はマージ後も残る。同じ Issue で追加の修正が要るときは、進行役が判断して別名のブランチ（例 `issue-13-update-branch`）を使う。宣言の対象は最初のブランチだけ。
-- **宣言後に `fork` が進んだとき**　`fork` は最新の base を必須にしている（strict）。PR を作った後に `fork` が進んだら、[FORK_FEATURE_13](../FORK_FEATURE_13/README.md) の手順で PR を最新の `fork` に追従させる。
+- **取り下げ**　PR を作る前に着手をやめる場合は、進行役が理由を Issue に書いてから `gh api -X DELETE repos/m-miyawaki-m/everything-claude-code/git/refs/heads/issue-〈番号〉` で削除する。PR を作った後は削除しない（PR があれば `claim.sh` は宣言しないため、PR を閉じて作業し直すかは進行役が判断する）。
+- **マージ後もブランチを残す**　排他と復元は `issue-<番号>` が残ることを前提にする。マージ後に `issue-*` を削除しない。リポジトリの「マージ時に head ブランチを自動削除」（`delete_branch_on_merge`、2026-12-12 時点で無効）も有効にしない。万一ブランチが消えても、`claim.sh` は同名の head を持つ PR（開閉を問わない）があれば終了コード2で止まる。
+- **マージ後の追加作業**　同じ Issue で追加の修正が要るときは、進行役が判断して別名のブランチ（例 `issue-13-update-branch`）を使う。宣言の対象は最初のブランチだけ。
+- **宣言後に `fork` が進んだとき**　`fork` は最新の base を必須にしている（strict、[FORK_FEATURE_13](../FORK_FEATURE_13/README.md)）。PR を作った後に `fork` が進んだら、PR を最新の `fork` に追従させ、チェックの再実行を待つ。gh 2.45 には `gh pr update-branch` がないため REST API を使う（[試行記録 2](https://github.com/m-miyawaki-m/everything-claude-code/issues/14#issuecomment-7651390012)）。
+
+  ```sh
+  gh api -X PUT repos/m-miyawaki-m/everything-claude-code/pulls/〈PR 番号〉/update-branch
+  gh pr checks 〈PR 番号〉 --repo m-miyawaki-m/everything-claude-code --watch
+  ```
 - #12〜#16 はこの手順を決める前に着手し、ブランチを `git push` で作った。どれもブランチがあるため、`claim.sh` では取得済みと判定される。
 
 ## 依存の書き方
@@ -151,7 +157,7 @@ gh api repos/$R/issues/〈番号〉/comments --jq '.[] | .created_at + " " + (.b
 
 | 観測 | 状態 | 次の操作 |
 |---|---|---|
-| Issue が open で `issue-<番号>` がない | 未着手 | `claim.sh` で宣言する |
+| Issue が open で `issue-<番号>` も、それを head とする PR もない | 未着手 | `claim.sh` で宣言する |
 | ブランチがあり、着手コメントがあり、PR がない | 着手済み（作業中か中断） | `agent list` に担当がいれば続ける。いなければ同じブランチで担当を起動し直す。宣言し直さない |
 | ブランチがあり、着手コメントがない | 宣言の直後に中断 | 進行役が確かめ、着手コメントを補うか、取り下げる |
 | PR が open | レビュー・修正中 | [FORK_FEATURE_15](../FORK_FEATURE_15/README.md) の流れに戻る。承認可の SHA と PR の head を照合する |
@@ -173,7 +179,7 @@ PR と Issue の対応は、PR の head ブランチ名 `issue-<番号>` と本�
 | loop-start の流れ 3（フック・プロファイルの有効化） | 保留。フックの常時有効化は副作用の検証後に判断する（#10） |
 | loop-start の流れ 4（`.claude/plans/` に手順書を書く） | 不採用。独自領域の外のファイルになり、必須チェック `official-files-unchanged` に触れる。手順書はこの文書、経過は Issue に置く |
 | loop-start の流れ 5（起動・監視コマンドの提示） | Herdr の手順で置き換える |
-| [loop-start の安全確認](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/commands/loop-start.md#L26-L30) | テストの事前実行は fork 宛ての必須チェック（[FORK_FEATURE_13](../FORK_FEATURE_13/README.md)）で、明示的な停止条件は3回の上限と判断待ちで満たす |
+| [loop-start の安全確認](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/commands/loop-start.md#L26-L30) | テストの事前実行は fork 宛ての必須チェック（[FORK_FEATURE_13](../FORK_FEATURE_13/README.md)）で、明示的な停止条件は3回の上限と判断待ちで満たす。`ECC_HOOK_PROFILE` を全体で無効にしないことは、流れ 3 と同じく保留（#10） |
 | [loop-status の他セッション監視](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/commands/loop-status.md#L13-L19) | 未採用・未検証。手元のセッション記録を走査する方式。並行の監視は `herdr agent list` で行う |
 | [loop-operator のエスカレーション条件](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/agents/loop-operator.md#L39-L45) | 進行役が判断待ちにする目安として参照する |
 | 公式 epic-claim・github-coordination | 不採用（上の比較を参照） |
@@ -196,6 +202,7 @@ PR と Issue の対応は、PR の head ブランチ名 `issue-<番号>` と本�
 | 依存先 #26 を not planned で閉じる | GitHub の未完了の依存数は0になったが、`claim.sh 27` は終了コード2 |
 | 依存先を completed で閉じた Issue（#16）に替えて `claim.sh 27` | 取得成功。依存の登録は試行後に外した |
 | 閉じた Issue（#26）、PR（#22）に `claim.sh` | どちらも終了コード2 |
+| `issue-<番号>` を head とする PR がある Issue（#14：PR #28 が open、#13：PR #19 がマージ済み）に `claim.sh` | どちらも終了コード2。ブランチの作成は試みない |
 
 - 依存関係の登録直後は、Issue の `issue_dependencies_summary` に数秒反映されないことがあった。`claim.sh` は依存先の一覧を直接読む。
 - 試行のペインは作業ディレクトリと ID を照合してから終了し、作ったタブだけを閉じた。
