@@ -2,9 +2,11 @@
 'use strict';
 
 // fork 宛て PR の必須チェック。.github/workflows/fork-guard.yml から呼ぶ。
-//   node fork-guard.js official-files [mainRef] [headRef] [upstreamRef]
+//   node fork-guard.js official-files [mainRef] [headRef] [upstreamRef] [baseRef]
 //     mainRef と headRef の merge-base から headRef までの差分に、独自領域以外のパスがあれば失敗する。
 //     upstreamRef（本家 main）を渡すと、merge-base が本家の履歴上にあることも確かめる。
+//     baseRef（PR の base。ワークフローでは仮マージの第1親 HEAD^1）を渡すと、チェック機構自体
+//     （GUARD_PATHS）を変更する PR も失敗させる。base に fork-guard.yml が無い導入時は対象外。
 //   node fork-guard.js links
 //     FORK_README.md と FORK_FEATURES/ 配下の Markdown の相対リンク先が存在しなければ失敗する。
 // 依存パッケージなし。Node.js 18 以上。
@@ -20,6 +22,17 @@ const FORK_PATHS = [
   /^FORK_FEATURES\//,
   /^\.github\/workflows\/fork-guard\.yml$/
 ];
+
+// チェック機構自体。変更する PR は必須チェックを失敗させ、所有者の明示的な操作でマージする。
+const GUARD_WORKFLOW = '.github/workflows/fork-guard.yml';
+const GUARD_PATHS = [
+  /^\.github\/workflows\/fork-guard\.yml$/,
+  /^FORK_FEATURES\/FORK_FEATURE_13\//
+];
+
+function isGuardPath(file) {
+  return GUARD_PATHS.some(pattern => pattern.test(file));
+}
 
 function isForkPath(file) {
   return FORK_PATHS.some(pattern => pattern.test(file));
@@ -47,6 +60,22 @@ function isAncestor(ancestor, descendant, cwd) {
     if (error.status === 1) return false;
     throw error;
   }
+}
+
+function existsInCommit(ref, file, cwd) {
+  try {
+    execFileSync('git', ['cat-file', '-e', `${ref}:${file}`], { cwd, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// base から head までにチェック機構自体の変更があれば返す。base に機構がまだ無ければ導入時として null。
+function guardChanges(baseRef, headRef, cwd) {
+  if (!existsInCommit(baseRef, GUARD_WORKFLOW, cwd)) return null;
+  const entries = parseNameStatus(git(['diff', '--name-status', '--no-renames', '-z', baseRef, headRef], cwd));
+  return entries.filter(entry => isGuardPath(entry.file));
 }
 
 function officialChanges(mainRef, headRef, cwd, upstreamRef) {
@@ -128,8 +157,13 @@ function brokenLinks(root) {
   return { docs, broken };
 }
 
-function runOfficialFiles(mainRef, headRef, upstreamRef) {
+function runOfficialFiles(mainRef, headRef, upstreamRef, baseRef) {
   const result = officialChanges(mainRef, headRef, process.cwd(), upstreamRef);
+  const guard = baseRef ? guardChanges(baseRef, headRef, process.cwd()) : null;
+  if (baseRef && guard === null) console.log(`base ${baseRef} に ${GUARD_WORKFLOW} が無いため、チェック機構の変更検査は対象外（導入時）`);
+  for (const entry of guard || []) {
+    console.log(`::error file=${entry.file}::チェック機構が変更されている（${entry.status}）。所有者が確認し、保護設定を一時的に外してマージする（FORK_FEATURES/FORK_FEATURE_13/README.md）。`);
+  }
   console.log(`比較元 ${mainRef} と ${headRef} の merge-base: ${result.mergeBase}`);
   if (upstreamRef) console.log(`merge-base が ${upstreamRef} の履歴上にある: ${result.mergeBaseInUpstream ? 'はい' : 'いいえ'}`);
   if (result.mergeBaseInUpstream === false) {
@@ -140,7 +174,7 @@ function runOfficialFiles(mainRef, headRef, upstreamRef) {
   for (const entry of result.violations) {
     console.log(`::error file=${entry.file}::公式ファイルが変更されている（${entry.status}）。独自変更は FORK_README.md、FORK_FEATURES/、.github/workflows/fork-guard.yml に限る。`);
   }
-  return result.violations.length === 0 && result.mergeBaseInUpstream !== false;
+  return result.violations.length === 0 && result.mergeBaseInUpstream !== false && !(guard && guard.length);
 }
 
 function runLinks() {
@@ -155,9 +189,9 @@ function runLinks() {
 
 function main(argv) {
   const [command, ...rest] = argv;
-  if (command === 'official-files') return runOfficialFiles(rest[0] || 'origin/main', rest[1] || 'HEAD', rest[2]);
+  if (command === 'official-files') return runOfficialFiles(rest[0] || 'origin/main', rest[1] || 'HEAD', rest[2], rest[3]);
   if (command === 'links') return runLinks();
-  console.error('使い方: node fork-guard.js official-files [mainRef] [headRef] [upstreamRef] | links');
+  console.error('使い方: node fork-guard.js official-files [mainRef] [headRef] [upstreamRef] [baseRef] | links');
   return false;
 }
 
@@ -167,4 +201,4 @@ if (require.main === module) {
   process.exit(ok ? 0 : 1);
 }
 
-module.exports = { FORK_PATHS, isForkPath, parseNameStatus, isAncestor, officialChanges, listForkDocs, extractLinks, resolveLocalTarget, brokenLinks };
+module.exports = { FORK_PATHS, GUARD_PATHS, isForkPath, isGuardPath, guardChanges, parseNameStatus, isAncestor, officialChanges, listForkDocs, extractLinks, resolveLocalTarget, brokenLinks };

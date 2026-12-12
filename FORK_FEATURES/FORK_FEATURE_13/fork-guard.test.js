@@ -59,6 +59,96 @@ test('独自領域の判定', () => {
   assert.ok(!guard.isForkPath('FORK_FEATURES'));
 });
 
+test('チェック機構のパス判定', () => {
+  assert.ok(guard.isGuardPath('.github/workflows/fork-guard.yml'));
+  assert.ok(guard.isGuardPath('FORK_FEATURES/FORK_FEATURE_13/fork-guard.js'));
+  assert.ok(guard.isGuardPath('FORK_FEATURES/FORK_FEATURE_13/README.md'));
+  assert.ok(!guard.isGuardPath('FORK_FEATURES/FORK_FEATURE_130/README.md'));
+  assert.ok(!guard.isGuardPath('FORK_FEATURES/FORK_FEATURE_14/README.md'));
+  assert.ok(!guard.isGuardPath('FORK_README.md'));
+});
+
+// fork ブランチに PR ブランチを --no-ff で仮マージし、Actions と同じく HEAD^1 が base の先端になる状態を作る。
+function prMerge(root, prBranch) {
+  git(root, 'checkout', '-q', 'fork');
+  git(root, 'checkout', '-q', '-b', `merge-${prBranch}`);
+  git(root, 'merge', '-q', '--no-ff', '--no-edit', prBranch);
+}
+
+function forkWithGuard() {
+  const root = initRepo();
+  git(root, 'checkout', '-q', '-b', 'fork');
+  write(root, '.github/workflows/fork-guard.yml', 'name: guard\n');
+  write(root, 'FORK_FEATURES/FORK_FEATURE_13/fork-guard.js', 'v1\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'guard installed');
+  return root;
+}
+
+test('導入時（base に fork-guard.yml が無い）はチェック機構の変更検査の対象外', () => {
+  const root = initRepo();
+  git(root, 'checkout', '-q', '-b', 'fork');
+  git(root, 'checkout', '-q', '-b', 'pr');
+  write(root, '.github/workflows/fork-guard.yml', 'name: guard\n');
+  write(root, 'FORK_FEATURES/FORK_FEATURE_13/fork-guard.js', 'v1\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'introduce guard');
+  prMerge(root, 'pr');
+  assert.strictEqual(guard.guardChanges('HEAD^1', 'HEAD', root), null);
+});
+
+test('base に機構がある場合、機構の変更・削除は検出し、他の独自領域は検出しない', () => {
+  const root = forkWithGuard();
+  git(root, 'checkout', '-q', '-b', 'pr-docs');
+  write(root, 'FORK_README.md', 'docs\n');
+  write(root, 'FORK_FEATURES/FORK_FEATURE_14/README.md', 'other\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'docs only');
+  prMerge(root, 'pr-docs');
+  assert.deepStrictEqual(guard.guardChanges('HEAD^1', 'HEAD', root), []);
+
+  git(root, 'checkout', '-q', 'fork');
+  git(root, 'checkout', '-q', '-b', 'pr-guard');
+  write(root, 'FORK_FEATURES/FORK_FEATURE_13/fork-guard.js', 'weakened\n');
+  write(root, 'FORK_FEATURES/FORK_FEATURE_13/README.md', 'new\n');
+  git(root, 'rm', '-q', '.github/workflows/fork-guard.yml');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'touch guard');
+  prMerge(root, 'pr-guard');
+  const files = guard.guardChanges('HEAD^1', 'HEAD', root).map(entry => `${entry.status} ${entry.file}`).sort();
+  assert.deepStrictEqual(files, [
+    'A FORK_FEATURES/FORK_FEATURE_13/README.md',
+    'D .github/workflows/fork-guard.yml',
+    'M FORK_FEATURES/FORK_FEATURE_13/fork-guard.js'
+  ]);
+});
+
+test('CLI: 機構を変える PR は official-files が失敗し、導入時と他の独自領域だけなら成功', () => {
+  const root = forkWithGuard();
+  git(root, 'branch', 'upstream', 'main');
+  const cli = path.join(__dirname, 'fork-guard.js');
+  const status = args => {
+    try { execFileSync(process.execPath, [cli, ...args], { cwd: root, stdio: 'ignore' }); return 0; } catch (error) { return error.status; }
+  };
+  git(root, 'checkout', '-q', '-b', 'pr-docs');
+  write(root, 'FORK_README.md', 'docs\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'docs');
+  prMerge(root, 'pr-docs');
+  assert.strictEqual(status(['official-files', 'main', 'HEAD', 'upstream', 'HEAD^1']), 0);
+
+  git(root, 'checkout', '-q', 'fork');
+  git(root, 'checkout', '-q', '-b', 'pr-guard');
+  write(root, 'FORK_FEATURES/FORK_FEATURE_13/fork-guard.js', 'weakened\n');
+  git(root, 'commit', '-q', '-am', 'weaken');
+  prMerge(root, 'pr-guard');
+  assert.strictEqual(status(['official-files', 'main', 'HEAD', 'upstream', 'HEAD^1']), 1);
+  // baseRef を渡さなければ従来どおり公式ファイルだけを見る。
+  assert.strictEqual(status(['official-files', 'main', 'HEAD', 'upstream']), 0);
+  // 導入時: base を main（機構なし）とみなせば対象外になり成功する。
+  assert.strictEqual(status(['official-files', 'main', 'HEAD', 'upstream', 'main']), 0);
+});
+
 test('name-status -z の解析', () => {
   assert.deepStrictEqual(guard.parseNameStatus('M\0README.md\0A\0FORK_README.md\0'), [
     { status: 'M', file: 'README.md' },
