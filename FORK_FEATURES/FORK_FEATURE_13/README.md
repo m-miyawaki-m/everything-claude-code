@@ -40,7 +40,7 @@ fork の既定ブランチは `main`、Actions は有効（すべてのアクシ
 | ワークフロー | 起動条件 | fork 上の挙動 |
 |---|---|---|
 | [ci.yml](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/.github/workflows/ci.yml#L3-L8) | push は `main`・`release/**`・タグ、PR は `main` 宛てのみ | fork 宛て PR では起動しない。`main` への同期 push では起動し、[実行 48962986772](https://github.com/m-miyawaki-m/everything-claude-code/actions/runs/48962986772) は Python のテスト（24件）とカバレッジで失敗した。同じ 4adeee6 は本家で 2026-11-20 に成功しており、依存関係の更新による差と推測するが原因は未確認。fork の必須チェックにしない理由の一つ |
-| [pr-burst-guard.yml](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/.github/workflows/pr-burst-guard.yml#L3-L12) | `pull_request_target`（opened・reopened） | PR #11 の作成時に [startup_failure](https://github.com/m-miyawaki-m/everything-claude-code/actions/runs/48968389747)。ジョブは0件で、GitHub は「ワークフローファイルの問題」と表示する。同じ `concurrency.queue: max` を持つ Issue Submission Guard は成功しているため、その設定だけが原因とは言えない。原因は未特定。必須チェックではないためマージは妨げない |
+| [pr-burst-guard.yml](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/.github/workflows/pr-burst-guard.yml#L3-L12) | `pull_request_target`（opened・reopened） | PR #11 の作成時に [startup_failure](https://github.com/m-miyawaki-m/everything-claude-code/actions/runs/48968389747)。#19・#20 など以後の fork 宛て PR でも毎回再現した。ジョブは0件で、GitHub は「ワークフローファイルの問題」と表示する。同じ `concurrency.queue: max` を持つ Issue Submission Guard は成功しているため、その設定だけが原因とは言えない。原因は未特定。必須チェックではないためマージは妨げない |
 | [issue-submission-guard.yml](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/.github/workflows/issue-submission-guard.yml#L3-L5) | Issue の作成・再開 | fork の Issue 作成ごとに起動し成功している。書き込み権限を持つ作成者は短時間の大量作成の制限から外れる（[判定](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/scripts/ci/issue-submission-guard.js#L81-L89)）。一方、作成者ごとの未完了 Issue 上限は権限に関係なく適用され、[11件目以降は自動で閉じられる](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/scripts/ci/issue-submission-guard.js#L13-L24)（[上限値 10](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/.github/issue-submission-policy.json#L5)）。Issue を一度に多く開いたままにしない |
 
 そのほか、[taste-skills.yml](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/.github/workflows/taste-skills.yml#L3-L9) と [npmscan.yml](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/.github/workflows/npmscan.yml#L12-L17) は base を限定しない `pull_request` で、対象パスが変わったときだけ起動する。独自領域だけの PR では起動しないが、本家を取り込む同期 PR では起動しうる。npmscan は依存ファイルを外部サービスへ送信する。
@@ -112,12 +112,16 @@ EOF
 
 ## 検証
 
-- 判定コードの単体テスト（独自領域の判定、公式ファイルの変更・削除・改名の検出、`main` が先行・同期した場合の誤検出なし、リンク抽出とリンク切れ検出）をローカルで実行し、すべて成功した。
-- 本 PR と検証用 PR の結果は「検証結果」に記録する。
+判定コードの単体テスト（独自領域の判定、公式ファイルの変更・削除・改名の検出、`main` が先行・同期した場合の誤検出なし、リンク抽出とリンク切れ検出）をローカルで実行し、すべて成功した。GitHub 上では次の PR で確認した。
 
-### 検証結果
+| PR | 内容 | official-files-unchanged | fork-docs-links |
+|---|---|---|---|
+| #19（本 PR） | 独自領域だけを追加 | 成功（[実行](https://github.com/m-miyawaki-m/everything-claude-code/actions/runs/48969550347)） | 成功 |
+| #20（検証用、閉じた） | 公式 README.md の末尾に空白を1文字追加 | 失敗。`M README.md` を独自領域外として検出（[実行](https://github.com/m-miyawaki-m/everything-claude-code/actions/runs/48969562374)） | 成功 |
+| #20 の2回目の push | README.md を戻し、本書にリンク切れを追加 | 成功 | 失敗。`no-such-file.md` へのリンク切れを検出（[実行](https://github.com/m-miyawaki-m/everything-claude-code/actions/runs/48969612606)） |
 
-（PR 作成後に記録する）
+- 2つのチェックの発行元が GitHub Actions（app_id 15368、github-actions）であることを check-runs API で確認した。
+- 検証用の一時ブランチは削除し、#20 はマージせずに閉じた。
 
 ## 未検証・残件
 
