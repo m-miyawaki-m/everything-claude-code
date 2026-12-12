@@ -143,10 +143,27 @@ test('CLI: 機構を変える PR は official-files が失敗し、導入時と�
   git(root, 'commit', '-q', '-am', 'weaken');
   prMerge(root, 'pr-guard');
   assert.strictEqual(status(['official-files', 'main', 'HEAD', 'upstream', 'HEAD^1']), 1);
-  // baseRef を渡さなければ従来どおり公式ファイルだけを見る。
-  assert.strictEqual(status(['official-files', 'main', 'HEAD', 'upstream']), 0);
-  // 導入時: base を main（機構なし）とみなせば対象外になり成功する。
+  // baseRef を省略しても既定の HEAD^1 で検査し、失敗する（省略で検査が外れない）。
+  assert.strictEqual(status(['official-files', 'main', 'HEAD', 'upstream']), 1);
+  // base を解決できなければ、導入時として扱わずに失敗する。
+  assert.strictEqual(status(['official-files', 'main', 'HEAD', 'upstream', 'no-such-base']), 1);
+  // 導入時扱いは、base を解決でき、そこに fork-guard.yml が無い場合だけ（main には機構が無い）。
   assert.strictEqual(status(['official-files', 'main', 'HEAD', 'upstream', 'main']), 0);
+});
+
+test('base の参照を解決できなければ例外', () => {
+  const root = forkWithGuard();
+  assert.throws(() => guard.guardChanges('no-such-base', 'HEAD', root), /解決できない/);
+  // 親の無いルートコミットの HEAD^1 も解決できない。
+  const fresh = tempDir();
+  git(fresh, 'init', '-q', '-b', 'main');
+  git(fresh, 'config', 'user.email', 'test@example.invalid');
+  git(fresh, 'config', 'user.name', 'test');
+  git(fresh, 'config', 'commit.gpgsign', 'false');
+  write(fresh, 'README.md', 'x\n');
+  git(fresh, 'add', '-A');
+  git(fresh, 'commit', '-q', '-m', 'root');
+  assert.throws(() => guard.guardChanges('HEAD^1', 'HEAD', fresh), /解決できない/);
 });
 
 test('name-status -z の解析', () => {

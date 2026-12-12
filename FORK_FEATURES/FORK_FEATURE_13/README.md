@@ -55,7 +55,7 @@ fork の既定ブランチは `main`、Actions は有効（すべてのアクシ
 | PR を必須にする | 有効、承認数 0 | 直接 push を禁止する。個人リポジトリでは PR 作成者が自分の PR を承認できず、AI も所有者のトークンで動くため、承認数を1以上にすると誰もマージできない |
 | 必須チェック | `official-files-unchanged`、`fork-docs-links`。発行元を GitHub Actions（app_id 15368）に固定 | 他の経路から同名のステータスを送ってもチェックを満たせないようにする |
 | 最新の base を必須にする（strict） | 有効 | 並行 PR のマージ後、古い base で通った結果のままマージしない。AI は `gh pr update-branch` で更新してから再実行を待つ |
-| 管理者にも適用（enforce_admins） | 有効 | 所有者のトークンで動く AI が `gh pr merge --admin` でチェックを迂回できないようにする |
+| 管理者にも適用（enforce_admins） | 有効 | 有効な間は、所有者のトークンでも `gh pr merge --admin` でチェックを迂回できない。ただし同じトークンを持つ AI はこの設定自体を外せる（「AI がマージする場合の制約」を参照） |
 | 強制 push・削除 | 禁止 | 履歴の書き換えと誤削除を防ぐ |
 | コードオーナーのレビュー | 無効 | 公式の [CODEOWNERS](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/.github/CODEOWNERS) は本家の保守者だけを指定しており、fork では意味のあるコードオーナーにならない。公式ファイルなので変更もできない。有効にした場合の挙動（マージできなくなるか、何も強制されないか）は未検証 |
 | 会話の解決を必須にする | 有効 | 別セッションのレビュー指摘を PR のコメントで残す場合、未解決のままマージしない |
@@ -109,6 +109,24 @@ EOF
 - GitHub から見ると、AI の操作は所有者本人の操作と区別できない。マージを止められるのは保護設定（必須チェック・最新 base・管理者への適用）だけで、受入基準と独立レビューの充足は記録で担保する。
 - 独立レビューを GitHub の承認として強制するには、所有者とは別のアカウントか GitHub App のトークンでレビューする必要がある。現在の単一アカウント運用では承認数を 0 にするしかない。
 - `pull_request` で起動するチェックは PR 側のワークフロー定義と判定コードを使う。PR が `fork-guard.yml` や `fork-guard.js` を書き換えればチェックを弱められる。発行元は GitHub Actions のままなので、app_id の固定でも防げない。対策は次節（選択肢 C を採用）。
+- `enforce_admins` は、有効な間の `--admin` マージを止めるだけである。所有者と同じトークンを持つ AI は、技術的には `enforce_admins` を外すことも保護設定を削除することもできる。「AI は保護設定を変更しない、所有者の手順を実行しない」は運用上の約束で、GitHub 側の歯止めではない。
+- 技術的な歯止めとして、Claude Code の権限設定で保護設定の解除・削除と `--admin` マージを deny にする案を推奨する（未適用・未検証）。公式ファイルを変更しないよう、各自のユーザー設定（`~/.claude/settings.json`）か、コミットしないローカル設定（`.claude/settings.local.json`）に置く。進行役が保護設定を適用する GET・PUT は止めない。
+
+  ```json
+  {
+    "permissions": {
+      "deny": [
+        "Bash(gh api *-X DELETE*/protection*)",
+        "Bash(gh api *--method DELETE*/protection*)",
+        "Bash(gh api */protection*-X DELETE*)",
+        "Bash(gh api */protection*--method DELETE*)",
+        "Bash(gh pr merge *--admin*)"
+      ]
+    }
+  }
+  ```
+
+  この方法はコマンド文字列との一致で判定するため、引数の書き方を変えたり、`curl` など別の手段を使ったりすれば迂回できる。誤操作を減らすための措置で、完全な防止にはならない。
 - base との衝突がある PR は仮マージを作れず、チェックが起動しない。必須チェックが未完了のままになるため、マージもされない。
 
 ## チェック自体の改変への対策（C を採用）
@@ -126,22 +144,32 @@ EOF
 | C. 現行の `pull_request` のまま、`fork-guard.yml` や判定コードを変える PR を失敗させ、所有者が手動で確認してマージする | 設定変更が不要。AI の誤操作による変更は止められる | 判定も PR 側のコードなので、検出の削除と同時に変えれば迂回できる。意図的な改変は防げない。手動対応の運用が要る |
 | D. 現状維持（レビューで確認） | 追加作業なし | 必須チェックだけではマージ条件を保証できない |
 
-**決定**（[#13 の進行役コメント](https://github.com/m-miyawaki-m/everything-claude-code/issues/13)）　C を採用し、A は保留とした。現在の PR はすべて所有者の AI セッションが作るため、防ぎたいのは意図的な攻撃よりも、AI が誤ってチェックを弱めることである。C は設定変更なしでこれを止められる。`enforce_admins` と組み合わせれば、AI は所有者のトークンでも `--admin` で迂回できない。外部からの PR を受け付ける場合、または C で防げない改変が見つかった場合に、A を再検討する。
+**決定**（[#13 の進行役コメント](https://github.com/m-miyawaki-m/everything-claude-code/issues/13)）　C を採用し、A は保留とした。現在の PR はすべて所有者の AI セッションが作るため、防ぎたいのは意図的な攻撃よりも、AI が誤ってチェックを弱めることである。C は設定変更なしでこれを止められる。`enforce_admins` を有効にしておけば、`--admin` でのマージは止まる。ただし、AI がその設定自体を外さないことは運用上の約束にとどまる（前節）。外部からの PR を受け付ける場合、または C で防げない改変が見つかった場合に、A を再検討する。
 
 ### 判定
 
-- `official-files-unchanged` の中で、PR の仮マージ結果（HEAD）と base の先端（第1親 `HEAD^1`）の差分を調べる。チェック機構（`.github/workflows/fork-guard.yml` と `FORK_FEATURES/FORK_FEATURE_13/` 配下）に追加・変更・削除があれば失敗する。必須チェック名は増やさない。
+- `official-files-unchanged` の中で、PR の仮マージ結果（HEAD）と base の先端（第1親 `HEAD^1`、判定コードの既定値）の差分を調べる。base の参照を解決できなければ、検査を省略せずに失敗する。チェック機構（`.github/workflows/fork-guard.yml` と `FORK_FEATURES/FORK_FEATURE_13/` 配下）に追加・変更・削除があれば失敗する。必須チェック名は増やさない。
 - base に `fork-guard.yml` がまだ無い場合は対象外とする。機構を導入する #19 だけがこれに当たる。#19 は、独立レビューの再確認と現行チェックの成功をもってマージする。
 - 本書（`FORK_FEATURES/FORK_FEATURE_13/README.md`）の修正も対象になる。文書だけの修正でも、下の手順でマージする。
 - 判定コード自体も PR 側で動くため、検出の削除と同時に変えれば迂回できる。この規則は誤操作を止めるためのもので、意図的な改変は防げない。
 
 ### 機構を変える PR を所有者がマージする手順
 
-保護設定（`enforce_admins` 有効）を適用した後の手順。AI はこの手順を実行しない。所有者が差分と独立レビューの結果を確認してから実行する。外すのは管理者への適用だけで、必須チェック・PR 必須・強制 push 禁止などの他の設定は残る。
+保護設定（`enforce_admins` 有効）を適用した後の手順。AI はこの手順を実行しない（運用上の約束）。所有者が差分と独立レビューの結果を確認してから実行する。外すのは管理者への適用だけで、必須チェック・PR 必須・強制 push 禁止などの他の設定は残る。
 
 ```sh
 R=m-miyawaki-m/everything-claude-code
 N=<PR番号>
+SHA=$(gh pr view $N --repo $R --json headRefOid -q .headRefOid)
+
+# 0. 失敗の理由が「チェック機構の変更」だけであることを確かめる
+#    fork-docs-links が success、official-files-unchanged だけが failure であること
+gh api repos/$R/commits/$SHA/check-runs \
+  -q '.check_runs[] | select(.app.id == 15368) | [.name, .conclusion] | @tsv'
+#    エラー行が「チェック機構が変更されている」だけであること。
+#    「公式ファイルが変更されている」「本家 main の履歴にない」「解決できない」が一つでもあれば中止する
+RUN=$(gh run list --repo $R --workflow fork-guard.yml --commit $SHA --json databaseId -q '.[0].databaseId')
+gh run view $RUN --repo $R --log-failed | grep -F '##[error]'
 
 # 1. 管理者への適用を一時的に外す
 gh api -X DELETE repos/$R/branches/fork/protection/enforce_admins
@@ -154,11 +182,11 @@ gh api -X POST repos/$R/branches/fork/protection/enforce_admins
 gh api repos/$R/branches/fork/protection/enforce_admins -q .enabled
 ```
 
-手順2が失敗した場合も、必ず手順3を実行して設定を戻す。実行した日時・PR・戻した結果を #13 か対象 Issue に記録する。保護設定を適用する前は、チェックの失敗はマージを止めない。それでも、この種の PR は所有者の確認なしにマージしない運用とする。
+手順0の条件を満たさなければ、手順1以降に進まない。手順0では、check-runs API と run ログの取得方法を検証用 PR #20 の実行で確認した。最後の `##[error]Process completed with exit code 1.` は終了コードの行なので無視する。手順2が失敗した場合も、必ず手順3を実行して設定を戻す。実行した日時・PR・戻した結果を #13 か対象 Issue に記録する。保護設定を適用する前は、チェックの失敗はマージを止めない。それでも、この種の PR は所有者の確認なしにマージしない運用とする。
 
 ## 検証
 
-判定コードの単体テスト15件（独自領域の判定、チェック機構の変更検出と導入時の対象外、公式ファイルの変更・削除・改名の検出、独自ファイルの公式パスへの改名と `.github/` 配下の変更の検出、比較元が本家の履歴にない場合の検出、`main` が先行・同期した場合の誤検出なし、CLI の終了コード、脚注を除いたリンク抽出とリンク切れ検出）をローカルで実行し、すべて成功した。GitHub 上では次の PR で確認した。
+判定コードの単体テスト16件（独自領域の判定、チェック機構の変更検出と導入時の対象外、base の参照を解決できない場合の失敗、公式ファイルの変更・削除・改名の検出、独自ファイルの公式パスへの改名と `.github/` 配下の変更の検出、比較元が本家の履歴にない場合の検出、`main` が先行・同期した場合の誤検出なし、CLI の終了コード、脚注を除いたリンク抽出とリンク切れ検出）をローカルで実行し、すべて成功した。GitHub 上では次の PR で確認した。
 
 | PR | 内容 | official-files-unchanged | fork-docs-links |
 |---|---|---|---|
