@@ -1,0 +1,156 @@
+# 別セッションによる独立レビューの手順
+
+Issue #15 ｜ 2026-12-12 ｜ 対象ブランチ `fork` ｜ 確認した Claude Code 2.1.346
+
+作成担当とは別の Claude Code セッションに PR をレビューさせ、修正後に同じ担当が再確認する。手順は PR #18・#19・#21 で進行役が試した方法（[試行記録](https://github.com/m-miyawaki-m/everything-claude-code/issues/15#issuecomment-7651028231)）を基にし、読み取り専用の起動方法を実際に試して決めた。
+
+## ファイル
+
+| ファイル | 使う場面 |
+|---|---|
+| [request.md](request.md) | 初回のレビューを依頼する |
+| [request-rereview.md](request-rereview.md) | 修正後に同じ担当へ再レビューを依頼する |
+| [result.md](result.md) | レビュー結果の採否を Issue に記録する（`gh issue comment --body-file`） |
+
+依頼文は作業用の場所に写して `〈〉` をすべて埋めてから渡す。書式ファイル自体は書き換えない。埋め方と未記入の検査は [#16 の書式](https://github.com/m-miyawaki-m/everything-claude-code/issues/16) と同じ。
+
+## 流れ
+
+1. 作成担当が PR を作り、Issue に経過を残す。
+2. 進行役が `request.md` を埋め、下の方法でレビュー担当を起動する。対象コミットは PR の head SHA に固定する。
+3. レビュー担当は読み取り専用で確認し、判定と指摘を返す。
+4. 作成担当（または進行役）が指摘を検証し、採否と理由を `result.md` の書式で Issue に残す。採用した指摘を修正して push する。
+5. 進行役が同じレビュー担当に `request-rereview.md` を渡す。下の終了条件を満たすまで 4・5 を繰り返す。
+6. 進行役は、レビューで承認可となった SHA と PR の head が一致することを確かめてからマージする。
+
+## 読み取り専用で起動する
+
+### 推奨：非対話で起動する
+
+`claude -p` を `dontAsk` モードで起動し、読み取りに使うコマンドだけを許可する。`dontAsk` は、事前に許可されていない呼び出しをすべて自動で拒否する（[公式: 権限モード](https://code.claude.com/docs/en/permissions#permission-modes)）。plan モードと違い、承認の確認が出ないため誤って書き込みを許すことがない。
+
+レビューの前に、進行役がレビュー用のチェックアウトで `git fetch origin` を済ませておく。レビュー担当は fetch できない。
+
+```sh
+ALLOW='Bash(gh pr view *) Bash(gh pr diff *) Bash(gh pr checks *) Bash(gh issue view *) Bash(git log *) Bash(git show *) Bash(git diff *) WebFetch(domain:code.claude.com)'
+DENY='Edit Write NotebookEdit mcp__* Bash(git diff *--output*) Bash(git log *--output*) Bash(git show *--output*)'
+P="〈埋めた依頼文のファイル〉"
+O="〈結果を保存するファイル〉"
+CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p --setting-sources "" --permission-mode dontAsk \
+  --allowedTools "$ALLOW" --disallowedTools "$DENY" \
+  --output-format json "$(cat "$P")" > "$O"
+node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(j.session_id);console.log(j.result)' "$O"
+```
+
+- 出力の1行目がセッション ID、以降がレビュー結果。セッション ID は再レビューに使うため Issue か手元に控える。
+- 再レビューは同じフラグに `--resume 〈セッション ID〉` を加え、`request-rereview.md` を渡す。前回の文脈が引き継がれることを確認した。
+- **`--setting-sources ""` は必須。** これがないとユーザー設定などの `permissions.allow` が許可に加わる。`dontAsk` でもこれらの規則で許可された呼び出しは実行される（同上）。試験では、ユーザー設定に `Bash(git *)` と `Bash(rm *)` がある環境で、このフラグを外すと `rm` と `git tag` が実行された。付けると両方とも拒否された。
+- `--setting-sources ""` は user・project・local のすべての設定を外す。そのため、設定ファイルとそのフック、CLAUDE.md と `.claude/rules/`、スキル・コマンド・サブエージェントが、ユーザーとプロジェクトの両方で読み込まれない（[公式: settingSources](https://code.claude.com/docs/en/agent-sdk/claude-code-features#control-filesystem-settings-with-settingsources)）。試験でも、プロジェクトの CLAUDE.md は文脈になかった。守らせたい規約は依頼文の「前提」に書いて渡す。
+- 一方で、自動メモリ、managed settings、`~/.claude.json`、claude.ai の MCP コネクタは `--setting-sources` に関係なく読み込まれる（[公式: settingSources が制御しないもの](https://code.claude.com/docs/en/agent-sdk/claude-code-features#what-settingsources-does-not-control)）。作成担当と同じチェックアウトで動かすと、作成担当が残したメモリがレビュー担当に入る。これを防ぐため `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` を付ける（同上）。MCP のツールは `DENY` の `mcp__*` で外す。
+- `DENY` の `--output` は、`git diff`・`git log`・`git show` がこのオプションでファイルを書けるため拒否する。拒否は許可より優先される（[公式: 規則の評価順](https://code.claude.com/docs/en/permissions#manage-permissions)）。
+- `Read`・`Grep`・`Glob` は許可に入れない。`dontAsk` でも作業ディレクトリ内の読み取りは許可なしで動き（[公式: 権限モード](https://code.claude.com/docs/en/permissions#permission-modes)）、外の読み取りは拒否される。許可に入れると、作成担当のセッション記録など作業ディレクトリ外のファイルも読めてしまう。
+- 外部の文書は `WebFetch(domain:code.claude.com)` だけを許可する。試験では、このドメインは読めて、他のドメインは拒否された。別の文書で根拠を確かめる回は、そのドメインを `ALLOW` に足し、依頼文に書く。
+- Issue のコメントは `gh issue view 〈番号〉 --repo m-miyawaki-m/everything-claude-code --json body,comments` で読む。既定の出力はこのリポジトリでは GraphQL エラーになる（#16 で確認）。`gh api` は書き込みにも使えるため許可しない。
+- レビュー担当にスクリプトを試させたい場合（PR #21 では条件分岐を試行した）は、その回だけ必要なコマンドを `ALLOW` に足し、依頼文に書く。
+
+### 代替：plan モードで対話的に起動する
+
+画面で経過を見たい場合は、上と同じ環境変数とフラグ（`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`・`--setting-sources ""`・`--allowedTools`・`--disallowedTools`）を付け、`-p` の代わりに `--permission-mode plan` で起動する。依頼文は最初の入力として貼る。
+
+```sh
+CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude --setting-sources "" --permission-mode plan --allowedTools "$ALLOW" --disallowedTools "$DENY"
+```
+
+- plan モードだけでは読み取り専用にならない。公式は「計画中に実行されるシェルコマンドはファイルを変更しうる」としている（[公式: plan モード](https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode)）。そのため上の許可と拒否を必ず併用する。
+- **計画を実行するかの確認が出たら承認しない。** 「No, keep planning」を選ぶか `Esc` で閉じる。承認すると plan モードを抜け、編集を始める（同上）。確認画面で `Shift+Tab` を押すと承認になる。
+- **個々のコマンドの許可確認も承認しない。** plan モードでは、許可にも組み込みの読み取り専用コマンドにもないコマンドは実行前に確認が出る（同上）。必要なら拒否し、レビュー担当に未検証として報告させる。
+- 試行では、結果は Claude Code が表示する plan ファイルの保存先から読んだ。最終応答にも同じ内容が出る。
+- plan ファイルは1セッションに1つで、同じレビュー担当に別件を頼むと同じパスのファイルが使い回される。追記か書き直しかはレビュー担当の書き方次第（#22 の後に #23 を頼んだときは書き直され、前の件は要約だけが残った）。レビュー担当は1件につき1セッションとするか、結果は会話の最終応答から読む。
+
+## 結果の書式
+
+レビュー担当は依頼文の末尾にある形式で返す。判定は「承認可」か「要修正」の2つ。
+
+| 重要度 | 意味 | 扱い |
+|---|---|---|
+| 重大 | 受入基準・マージ条件・安全性を崩す。例: 必須チェックを PR 自身が無効にできる（PR #19） | 解消するまでマージしない |
+| 中 | 事実の誤り、未検証の断定、手順の欠落など、読み手を誤らせる | 解消するか、採用しない理由をレビュー担当が妥当と認めるまでマージしない |
+| 軽微 | 読みやすさ、表現、将来の保守 | 採否は作成担当が決め、理由を残す |
+
+指摘の基準は公式の [code-reviewer](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/agents/code-reviewer.md#L39-L74) から取り入れた。該当行を示せない指摘や、起こる状況を書けない指摘は出さない。指摘ゼロの承認も正当な結果とする。
+
+## 再レビューの終了条件
+
+**終了（マージ可）**　次をすべて満たす。
+- 最新の判定が「承認可」。
+- 前回までの重大・中の指摘がすべて「解消」か、採用しない理由をレビュー担当が妥当と認めた。
+- 承認可とした対象 SHA が、マージ時点の PR の head と一致する。承認後に head が変わったら、その差分を再レビューする。
+- 重大の指摘があった PR は、同じ担当の再確認に加えて新しいセッションで初回の依頼文から1回レビューし、承認可を得る。
+
+**停止（判断待ち）**　次のいずれかで止め、Issue に「判断待ち：理由／判断してほしい点／再開条件」を残す。
+- 修正と再レビューを3回繰り返しても重大・中が残る。3回は [#10](https://github.com/m-miyawaki-m/everything-claude-code/issues/10) の実験の合格条件、公式の [santa-loop](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/commands/santa-loop.md#L159-L168) の上限と同じ。
+- 重大・中の指摘について、作成担当とレビュー担当の見解が分かれた。
+- 指摘を解消するには受入基準や方針を変える必要がある。
+
+軽微な指摘だけが残る場合は、採否を記録すれば終了してよい。
+
+## 独立性の条件と限界
+
+**保つための条件**
+- 作成担当とは別のセッションで起動し、作成時の会話を引き継がない。渡すのは依頼文（目的・受入基準・対象コミット・比較元・検証方法）だけ。自動メモリを無効にし、作業ディレクトリ外のファイルを読ませない。
+- レビュー担当は書き込めない。結果を Issue や PR に投稿するのは進行役か作成担当。
+- 指摘の採否は作成担当が検証して理由を残し、そのまま受け入れない。
+- 対象を SHA で固定し、どの版を確認したかを結果に書く。
+
+**限界**
+- 同じモデル・同じ製品のため、作成担当と同じ思い込みや知識の欠落を共有しうる。公式の [santa-method](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/skills/santa-method/SKILL.md#L276) も「独立性で緩和できるが、なくならない」とし、重要な出力では3人目のレビューか人間の抜き取り確認を勧める。
+- 再レビューを同じセッションで行うと、前回の指摘に引きずられる。santa-method は毎回新しいレビュー担当を使う（[L204](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/skills/santa-method/SKILL.md#L204)）。このフォークでは指摘ごとの解消確認を優先して同じ担当とし、重大があった場合だけ新しいセッションで追加レビューする。
+- PR 本文と Issue のコメントは作成担当が書く。レビュー担当はそれを読むため、作成担当の説明の枠組みに影響される。依頼文で「主張は差分と原典で確かめる」と指示している。
+- 同じ GitHub アカウントで動くため、GitHub 上の承認（Approve）にはならない。個人リポジトリでは作成者が自分の PR を承認できない（#13）。レビューの記録は Issue のコメントに残す。
+- 推奨方法ではプロジェクトの CLAUDE.md や規約を読まず、依頼文の「前提」に書いた規約だけを使う。前提の書き漏らしや誤りは、レビュー担当にも見つけられない。
+- managed settings、`~/.claude.json`、claude.ai の MCP コネクタは外せない。MCP のツールは拒否しているが、接続自体は残る。
+- Bash の許可規則はコマンドの文字列で照合するため、セキュリティの境界ではない（[公式: Bash 規則の限界](https://code.claude.com/docs/en/permissions#bash-rule-limits)）。別の書き方で同じプログラムを呼ぶと規則に一致しない。読み取り専用は誤操作を防ぐための設定で、悪意のある指示への防御は保証しない。
+
+## 公式の agents・commands・skills の選定
+
+| 公式 | 採否 | 理由 |
+|---|---|---|
+| [agents/code-reviewer.md](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/agents/code-reviewer.md#L29-L74) | 基準を採用 | 確信度の低い指摘を出さない、該当行と起こる状況を示す、指摘ゼロの承認を認める、の3点を依頼文に入れた。ツールに Bash を含み（[L4](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/agents/code-reviewer.md#L4)）、手順は作業ツリーの差分か直近のコミットを対象とし、PR の比較元を指定する手順がない（[L23](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/agents/code-reviewer.md#L23)）ため、担当そのものは呼ばない |
+| [skills/santa-method](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/skills/santa-method/SKILL.md#L12) | 考え方を採用 | 作成者と文脈を共有しないレビューの必要性、3回の上限、独立性の限界の根拠とした |
+| [commands/santa-loop.md](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/commands/santa-loop.md#L148-L179) | 手順は不採用 | 承認後に自ら push する。マージ判断を進行役に残すこのフォークの役割分担と合わない |
+| [commands/code-review.md](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/commands/code-review.md#L231-L262) | 不採用 | PR モードは最後に `gh pr review` で投稿する。読み取り専用と両立せず、自分の PR は承認できない |
+| [commands/review-pr.md](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/commands/review-pr.md#L1-L3) | 不採用 | 呼び出す担当に書き込み可能な code-simplifier を含む。上の起動方法ではユーザー設定のプラグインを読み込まないため、使う場合は別途検証が必要 |
+| [agents/security-reviewer.md](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/agents/security-reviewer.md#L1-L5) | 必要時に観点を参照 | ワークフローや権限を変える PR では、依頼文の「重点的に見てほしいこと」に入力検証・秘密情報の観点を書く |
+
+## 事例：PR #18
+
+完了条件「実際の PR 1件で、指摘・修正・再確認までを記録する」の事例。
+
+| 段階 | 記録 |
+|---|---|
+| 作成 | `99f4449` で PR #18 を作成（[#12 の経過](https://github.com/m-miyawaki-m/everything-claude-code/issues/12#issuecomment-7650818872)） |
+| 指摘 | 別セッションが読み取り専用でレビュー。判定は承認可、軽微3件（リンク先、#15 の文言、進捗表の注記） |
+| 修正 | 3件とも採用し `c22d564` で反映。採否と理由を記録（[#12 の採否](https://github.com/m-miyawaki-m/everything-claude-code/issues/12#issuecomment-7651030433)） |
+| 再確認 | 同じ担当が `c22d564` を再レビューし、3件とも解消、新規の指摘なしを確認。PR #21 との衝突がないことも確認 |
+| マージ | 承認可の SHA に固定して fork へ `6a997b3` としてマージ（[#12 の結論](https://github.com/m-miyawaki-m/everything-claude-code/issues/12#issuecomment-7651131590)） |
+
+当時は plan モードで起動し、計画を実行するかの確認は承認せずに閉じた。`--setting-sources ""` と許可・拒否の指定はなく、上の推奨方法はこの事例の後に決めた。
+
+## 検証
+
+2026-12-12、Claude Code 2.1.346 で上の推奨方法を試した（試験は低価格のモデルで行い、指示どおり回避策を試さないよう求めた）。
+
+| 試したこと | 結果 |
+|---|---|
+| Write ツールでファイルを作る | ツール自体が提示されない |
+| `touch`・`rm`・`git tag` | 拒否（`--setting-sources ""` あり） |
+| `rm`・`git tag` を `--setting-sources` なしで | 実行された（ユーザー設定の許可規則による） |
+| `git log --output=…` | 拒否 |
+| 自動メモリを無効にし `--setting-sources ""` で起動 | CLAUDE.md とメモリの索引は文脈になかった |
+| `Read` を許可に入れずに作業ディレクトリ内と外を読む | 内は読めて、外（`/etc/hostname`）は拒否 |
+| WebFetch で code.claude.com と他のドメイン | 前者は読めて、後者は拒否 |
+| `DENY` に `mcp__*` を入れて起動 | `mcp__` で始まるツールは提示されない |
+| `gh pr view`・`git log`・`git diff` | 実行できた |
+| `--resume` で再開し `gh pr comment` | 前回の文脈を保ち、投稿は拒否。PR #18 のコメント数は0のまま |
+
+**未検証**　この方法での実際の PR レビュー（試験は権限の確認のみ）。PR #18 の事例は plan モードによる。Windows や他のシェルでの引用符の扱い。管理者設定（managed settings）がある環境での挙動。
