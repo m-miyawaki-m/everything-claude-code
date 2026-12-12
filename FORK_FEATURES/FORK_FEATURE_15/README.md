@@ -53,7 +53,7 @@ node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));console
 - 外部の文書は `WebFetch(domain:code.claude.com)` だけを許可する。試験では、このドメインは読めて、他のドメインは拒否された。別の文書で根拠を確かめる回は、そのドメインを `ALLOW` に足し、依頼文に書く。
 - Issue のコメントは `gh issue view 〈番号〉 --repo m-miyawaki-m/everything-claude-code --json body,comments` で読む。既定の出力はこのリポジトリでは GraphQL エラーになる（#16 で確認）。`gh api` は書き込みにも使えるため許可しない。
 - レビュー担当にスクリプトを試させたい場合（PR #21 では条件分岐を試行した）は、その回だけ必要なコマンドを `ALLOW` に足し、依頼文に書く。
-- 許可規則はコマンド全体と照合される。`cd`・パイプ・`&&`・リダイレクトを付けたコマンドは許可に一致せず拒否される。PR #25 のレビューでは、レビュー担当が `git diff` を実行できずに判定を保留し、同じセッションを再開して単独で実行するよう指示するとすべて実行できた（[#15 の記録](https://github.com/m-miyawaki-m/everything-claude-code/issues/15#issuecomment-7651648870)）。依頼文の「確認すること」にこの注意を入れてある。
+- 許可規則はコマンド全体と照合される。`cd`・パイプ・`&&`・`;`・リダイレクトを付けたコマンドは許可に一致せず拒否される。PR #25 のレビューでは、レビュー担当が `git diff` を実行できずに判定を保留し、同じセッションを再開して単独で実行するよう指示するとすべて実行できた（[#15 の記録](https://github.com/m-miyawaki-m/everything-claude-code/issues/15#issuecomment-7651648870)）。依頼文の「確認すること」にこの注意を入れてある。
 
 ### 代替：plan モードで対話的に起動する
 
