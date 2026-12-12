@@ -55,13 +55,17 @@ node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));console
 
 ### 代替：plan モードで対話的に起動する
 
-画面で経過を見たい場合は、同じ `--setting-sources ""`・`--allowedTools`・`--disallowedTools` を付け、`-p` の代わりに `--permission-mode plan` で起動する。依頼文は最初の入力として貼る。
+画面で経過を見たい場合は、上と同じ環境変数とフラグ（`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`・`--setting-sources ""`・`--allowedTools`・`--disallowedTools`）を付け、`-p` の代わりに `--permission-mode plan` で起動する。依頼文は最初の入力として貼る。
+
+```sh
+CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude --setting-sources "" --permission-mode plan --allowedTools "$ALLOW" --disallowedTools "$DENY"
+```
 
 - plan モードだけでは読み取り専用にならない。公式は「計画中に実行されるシェルコマンドはファイルを変更しうる」としている（[公式: plan モード](https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode)）。そのため上の許可と拒否を必ず併用する。
 - **計画を実行するかの確認が出たら承認しない。** 「No, keep planning」を選ぶか `Esc` で閉じる。承認すると plan モードを抜け、編集を始める（同上）。確認画面で `Shift+Tab` を押すと承認になる。
 - **個々のコマンドの許可確認も承認しない。** plan モードでは、許可にも組み込みの読み取り専用コマンドにもないコマンドは実行前に確認が出る（同上）。必要なら拒否し、レビュー担当に未検証として報告させる。
 - 試行では、結果は Claude Code が表示する plan ファイルの保存先から読んだ。最終応答にも同じ内容が出る。
-- plan ファイルは1セッションに1つで、同じレビュー担当に別件を頼むと同じファイルに追記される（#22 の後に #23 を頼んで確認）。レビュー担当は1件につき1セッションとするか、結果は会話の最終応答から読む。
+- plan ファイルは1セッションに1つで、同じレビュー担当に別件を頼むと同じパスのファイルが使い回される。追記か書き直しかはレビュー担当の書き方次第（#22 の後に #23 を頼んだときは追記された）。レビュー担当は1件につき1セッションとするか、結果は会話の最終応答から読む。
 
 ## 結果の書式
 
