@@ -54,7 +54,7 @@ fork の既定ブランチは `main`、Actions は有効（すべてのアクシ
 |---|---|---|
 | PR を必須にする | 有効、承認数 0 | 直接 push を禁止する。個人リポジトリでは PR 作成者が自分の PR を承認できず、AI も所有者のトークンで動くため、承認数を1以上にすると誰もマージできない |
 | 必須チェック | `official-files-unchanged`、`fork-docs-links`。発行元を GitHub Actions（app_id 15368）に固定 | 他の経路から同名のステータスを送ってもチェックを満たせないようにする |
-| 最新の base を必須にする（strict） | 有効 | 並行 PR のマージ後、古い base で通った結果のままマージしない。AI は `gh pr update-branch` で更新してから再実行を待つ |
+| 最新の base を必須にする（strict） | 有効 | 並行 PR のマージ後、古い base で通った結果のままマージしない。更新は `gh api -X PUT repos/<R>/pulls/<N>/update-branch` で行い、チェックの再実行を待つ（`gh pr update-branch` は gh 2.45 に無い） |
 | 管理者にも適用（enforce_admins） | 有効 | 有効な間は、所有者のトークンでも `gh pr merge --admin` でチェックを迂回できない。ただし同じトークンを持つ AI はこの設定自体を外せる（「AI がマージする場合の制約」を参照） |
 | 強制 push・削除 | 禁止 | 履歴の書き換えと誤削除を防ぐ |
 | コードオーナーのレビュー | 無効 | 公式の [CODEOWNERS](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/.github/CODEOWNERS) は本家の保守者だけを指定しており、fork では意味のあるコードオーナーにならない。公式ファイルなので変更もできない。有効にした場合の挙動（マージできなくなるか、何も強制されないか）は未検証 |
@@ -162,7 +162,8 @@ R=m-miyawaki-m/everything-claude-code
 N=<PR番号>
 
 # 0. PR を最新の fork に追従させ、チェックの再実行が終わるのを待つ（strict のため、古い base の結果ではマージできない）
-gh pr update-branch $N --repo $R
+#    gh 2.45 には gh pr update-branch が無いため REST API を使う（base を PR ブランチにマージする）
+gh api -X PUT repos/$R/pulls/$N/update-branch
 sleep 15
 gh pr checks $N --repo $R --watch
 SHA=$(gh pr view $N --repo $R --json headRefOid -q .headRefOid)
@@ -187,7 +188,18 @@ gh api -X POST repos/$R/branches/fork/protection/enforce_admins
 gh api repos/$R/branches/fork/protection/enforce_admins -q .enabled
 ```
 
-手順0の `gh pr update-branch` は、PR がすでに最新なら何もせずに終わる。`gh pr checks --watch` は、チェックが失敗すると終了コード1で終わるが、この手順では想定どおりの結果である。手順0の条件を満たさなければ、手順1以降に進まない。手順0では、check-runs API と run ログの取得方法を検証用 PR #20 の実行で確認した。最後の `##[error]Process completed with exit code 1.` は終了コードの行なので無視する。手順2が失敗した場合も、必ず手順3を実行して設定を戻す。実行した日時・PR・戻した結果を #13 か対象 Issue に記録する。保護設定を適用する前は、チェックの失敗はマージを止めない。それでも、この種の PR は所有者の確認なしにマージしない運用とする。
+手順0の update-branch API は、base の新しいコミットを PR ブランチにマージする。PR がすでに最新の場合の応答は「gh のバージョン差」を参照。`gh pr checks --watch` は、チェックが失敗すると終了コード1で終わるが、この手順では想定どおりの結果である。手順0の条件を満たさなければ、手順1以降に進まない。手順0では、check-runs API と run ログの取得方法を検証用 PR #20 の実行で確認した。最後の `##[error]Process completed with exit code 1.` は終了コードの行なので無視する。手順2が失敗した場合も、必ず手順3を実行して設定を戻す。実行した日時・PR・戻した結果を #13 か対象 Issue に記録する。保護設定を適用する前は、チェックの失敗はマージを止めない。それでも、この種の PR は所有者の確認なしにマージしない運用とする。
+
+#### gh のバージョン差
+
+手順は gh 2.45.0 で確かめた。
+
+| 操作 | gh 2.45 での状況 | 対応 |
+|---|---|---|
+| `gh pr update-branch` | 存在しない（unknown command） | REST の `PUT repos/<R>/pulls/<N>/update-branch` を使う |
+| `gh pr checks --watch`、`gh pr view --json`、`gh run list --commit`、`gh run view --log-failed`、`gh pr merge --admin` | 存在する（`--help` で確認） | そのまま使う |
+| `gh pr edit`、`--json` を付けない `gh pr view`・`gh issue view` | Projects (classic) の廃止に伴う GraphQL エラーで失敗する | 本文の更新は `gh api -X PATCH repos/<R>/pulls/<N> -F body=@<ファイル>`、表示は `--json` を付けて使う |
+| `gh pr merge --admin` の実行 | 同じ GraphQL エラーが出るかは未確認 | 失敗したら、手順3の前に REST の `gh api -X PUT repos/<R>/pulls/<N>/merge -f merge_method=squash` か Web 画面でマージする（どちらも未検証）。手順3で設定を戻した後は、どちらでもマージできなくなる |
 
 ## 検証
 
