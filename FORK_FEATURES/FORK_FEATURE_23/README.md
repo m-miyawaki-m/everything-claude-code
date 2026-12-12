@@ -20,7 +20,7 @@ fork で失敗している公式ワークフロー2件の原因を、実行記�
 - 失敗はすべて `tests/test_provider_http_status.py` で、エラーは `AttributeError: 'types.SimpleNamespace' object has no attribute 'headers'`。
 - インストールされた SDK は `openai-3.68.0`。
 
-**本家との比較**　本家の同じコミット 4adeee6 の CI（[実行 44652041589](https://github.com/affaan-m/ECC/actions/runs/44652041589)、2026-11-20）では、2つのジョブとも成功している。そのときの SDK は `openai-3.56.0` で、753 passed, 3 skipped だった。コードは同じで、違うのはインストールされた SDK の版だけである。
+**本家との比較**　本家の同じコミット 4adeee6 の CI（[実行 44652041589](https://github.com/affaan-m/ECC/actions/runs/44652041589)、2026-11-20）では、2つのジョブとも成功している。そのときの SDK は `openai-3.56.0` で、753 passed, 3 skipped だった。コードは同じで、openai の版が 3.56.0 から 3.68.0 に上がっている（ほかの依存の版は比べていない）。
 
 **原因**
 
@@ -33,7 +33,7 @@ fork で失敗している公式ワークフロー2件の原因を、実行記�
 
 **影響**
 
-- 公式 CI は `main` と `release/**` への push と、`main` 宛ての PR でだけ起動する（[ci.yml#L3-L8](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/.github/workflows/ci.yml#L3-L8)）。fork 宛ての PR では起動しない。
+- 公式 CI は `main` と `release/**` への push、`v*` タグの push、`main` 宛ての PR で起動する（[ci.yml#L3-L8](https://github.com/affaan-m/ECC/blob/4adeee6732a12d1540f49a4d50a38ce8c97f9a53/.github/workflows/ci.yml#L3-L8)）。fork 宛ての PR では起動しない。
 - `fork` の必須チェックは `official-files-unchanged` と `fork-docs-links` の2件で、公式 CI は含まない。`main` の保護設定には必須チェックがない（2026-12-12 に GET で確認）。
 - したがって、fork 宛て PR のマージ条件には影響しない。`main` の同期 push のたびに CI が失敗表示になるだけである。
 
