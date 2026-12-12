@@ -19,6 +19,8 @@
 - PR 本文や Issue のコメントは作成担当が書いたもの。主張は鵜呑みにせず、差分と原典で確かめる。
 
 ## 確認すること
+コマンドは1回に1つずつ、単独で実行する。`cd`・パイプ（`|`）・`&&`・`;`・リダイレクト（`>` など）を付けない。許可規則はコマンド全体と照合されるため、付けると許可に一致せず拒否される。拒否されたら同じコマンドを単独で実行し直す。それでも実行できない確認は「未検証事項」に書き、推測で判定しない。
+
 1. PR の本文と差分、対応 Issue の本文とコメントを読む。表示は `gh pr view 〈PR 番号〉 --repo m-miyawaki-m/everything-claude-code --json title,body,headRefOid,baseRefName,files`、`gh pr diff 〈PR 番号〉 --repo m-miyawaki-m/everything-claude-code`、`gh issue view 〈Issue 番号〉 --repo m-miyawaki-m/everything-claude-code --json body,comments` を使う。
 2. 受入基準ごとに、満たしているかと根拠を確認する。
 3. 変更ファイルが独自領域だけか確認する。
