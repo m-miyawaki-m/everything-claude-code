@@ -61,7 +61,8 @@ Issue #14 ｜ 2026-12-12 ｜ 対象ブランチ `fork` ｜ 確認した Herdr 0.
   gh api -X PUT repos/m-miyawaki-m/everything-claude-code/pulls/〈PR 番号〉/update-branch
   gh pr checks 〈PR 番号〉 --repo m-miyawaki-m/everything-claude-code --watch
   ```
-- #12〜#16 はこの手順を決める前に着手し、ブランチを `git push` で作った。どれもブランチがあるため、`claim.sh` では取得済みと判定される。
+
+- #12〜#16 はこの手順を決める前に着手し、ブランチを `git push` で作った。どれもブランチと PR があるため、`claim.sh` は着手不可（終了コード2）と判定する。
 
 ## 依存の書き方
 
