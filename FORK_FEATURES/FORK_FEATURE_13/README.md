@@ -126,6 +126,8 @@ EOF
         "Bash(gh api *pulls/*/merge* -*)",
         "Bash(gh api graphql*ranchProtectionRule*)",
         "Bash(gh api graphql*mergePullRequest*)",
+        "Bash(gh api *graphql*ranchProtectionRule*)",
+        "Bash(gh api *graphql*mergePullRequest*)",
         "Bash(gh pr merge *--admin*)",
         "Bash(curl *protection*)",
         "Bash(curl *pulls/*/merge*)"
@@ -134,12 +136,12 @@ EOF
   }
   ```
 
-  - **止めるもの**　保護設定（`…/protection` 配下）と REST のマージ（`pulls/<N>/merge`）に対する、オプション付きの `gh api` すべて。`-X`・`--method` の値や書き方（`-XDELETE`、`--method=DELETE`、小文字）を問わず、メソッドを書かずに `-f`・`-F`・`--input` で POST になる場合も含む。あわせて GraphQL の保護ルール操作と `mergePullRequest`、`gh pr merge --admin`、`curl` による同じ URL への操作を止める。
+  - **止めるもの**　保護設定（`…/protection` 配下）と REST のマージ（`pulls/<N>/merge`）に対する、オプション付きの `gh api` すべて。`-X`・`--method` の値や書き方（`-XDELETE`、`--method=DELETE`、小文字）を問わず、メソッドを書かずに `-f`・`-F`・`--input` で POST になる場合も含む。あわせて、本文に保護ルール（`BranchProtectionRule`）か `mergePullRequest` を含む GraphQL の呼び出しを、`graphql` の前にオプション（`-H`、`--hostname` など）がある形も含めて止める。`gh pr merge --admin` と、`curl` による同じ URL への操作も止める。
   - **止めないもの**　`--admin` を付けない `gh pr merge`、オプションなしの GET（`gh api repos/<R>/branches/fork/protection`）、update-branch、check-runs などの読み取り。
-  - **副作用**　保護設定の GET に `-q`・`--jq` を付けると止まる。整形はパイプで別のコマンドに渡す。保護設定の適用・復帰（PUT・POST）は、所有者が自分の端末で実行する手順になる。進行役は GET で確認するだけにする。
+  - **副作用**　保護設定の GET に `-q`・`--jq` を付けると止まる。整形はパイプで別のコマンドに渡す。GraphQL での保護ルールの読み取り（`branchProtectionRules` など）も止まる。確認は REST のオプションなしの GET で行う。保護設定の適用・復帰（PUT・POST）は、所有者が自分の端末で実行する手順になる。進行役は GET で確認するだけにする。
   - **効く範囲**　本体の作業ツリーと、そこから作った worktree（`issue-<番号>` など）のすべてで効いた。worktree 側に `.claude/` が無くても本体の設定が読まれる（#31 で観測、公式資料では未確認）。他のプロジェクトには効かない。権限モードが `bypassPermissions`・`auto` でも拒否される。
   - **確かめ方**　`gh` を引数を記録するだけの偽物に差し替え、架空のリポジトリ名で `claude -p` に実行させ、結果の `permission_denials` と記録で判定した。結果は #31 にある。
-  - **限界**　コマンド文字列との一致で判定するため、`gh` 以外の手段（`wget`、Node.js や Python のスクリプト）、GraphQL の本文をファイルから渡す形（`-F query=@ファイル`）は止められない。誤操作を減らすための措置で、完全な防止にはならない。
+  - **限界**　コマンド文字列との一致で判定するため、`gh` 以外の手段（`wget`、Node.js や Python のスクリプト）、GraphQL の本文をファイルから渡す形（`-F query=@ファイル`）は止められない。照合は大文字と小文字を区別するため、`…/Protection` のように大文字を混ぜた URL は規則に一致しない。GitHub はこの形の GET に 404（Branch not found）を返したので保護設定には届かないとみられるが、DELETE などの変更系では試していない。誤操作を減らすための措置で、完全な防止にはならない。
   - **置き直すとき**　本体を作り直した場合は、上の deny を `.claude/settings.local.json` の `permissions.deny` に追記する。既存の項目は消さない。
 - base との衝突がある PR は仮マージを作れず、チェックが起動しない。必須チェックが未完了のままになるため、マージもされない。
 
@@ -234,7 +236,7 @@ restore
 - `restore` が true を表示しない場合や、シェルが途中で切れた場合は、Web 画面で直ちに戻す。リポジトリの Settings > Branches で `fork` のルールの Edit を開き、「Do not allow bypassing the above settings」にチェックを入れて Save する。そのあと `gh api repos/$R/branches/fork/protection/enforce_admins -q .enabled` が true を返すことを確かめる。
 - マージには `gh pr merge` ではなく REST を使う。gh 2.45 の `gh pr merge` は、Projects (classic) の GraphQL エラーが出るかを確認できていない。また、要件を満たさない PR では自動マージの予約に切り替わることがある。gh で行う場合は `gh pr merge $N --repo $R --squash --admin --match-head-commit "$SHA"` とし、head を固定する。
 - `enforce_admins` を外した状態で、REST のマージが管理者として必須チェックを迂回できるかは未検証。最初の実機確認は #25 で行う。
-- 実行した日時・PR・`restore` の結果を #13 か対象 Issue に記録し、進行役が保護設定を GET で確認する。
+- 実行した日時・PR・`restore` の結果を #13 か対象 Issue に記録し、進行役が保護設定を GET で確認する。進行役はオプションなしの `gh api repos/$R/branches/fork/protection/enforce_admins` を使い、出力の `enabled` が true であることを見る。`-q` を付けると deny に当たる（「AI がマージする場合の制約」）。
 
 #### gh のバージョン差
 
