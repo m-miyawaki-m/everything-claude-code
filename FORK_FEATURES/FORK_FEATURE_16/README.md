@@ -26,7 +26,9 @@ cp FORK_FEATURES/FORK_FEATURE_16/issue.md "$B"   # 編集して〈〉を埋め�
 grep -n '〈' "$B" || gh issue create --repo "$R" --title "〈題名〉" --body-file "$B"
 ```
 
-PR は `gh pr create --repo "$R" --base fork --title "〈題名〉" --body-file "$B"`、コメントは `gh issue comment 〈番号〉 --repo "$R" --body-file "$B"` で同じように渡す。書式のファイル自体は書き換えない。
+PR は `gh pr create --repo "$R" --base fork --title "〈題名〉" --body-file "$B"`、コメントは `gh issue comment 〈番号〉 --repo "$R" --body-file "$B"` で同じように渡す。書式のファイル自体は書き換えない。検査は記号そのものを探すため、本文で山括弧に触れるときは記号を書かずに言葉で表す。
+
+投稿後に本文を直すときは `gh api -X PATCH repos/"$R"/pulls/〈番号〉 -F body=@"$B"`（Issue は `issues/〈番号〉`）を使う。2026-12-12 時点、このリポジトリでは `gh pr edit` と `gh issue view` が旧 Projects の廃止に伴う GraphQL エラーで失敗した。
 
 ## 書き方の約束
 
