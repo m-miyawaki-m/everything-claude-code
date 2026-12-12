@@ -27,19 +27,26 @@ Issue と PR の書き方をそろえ、人間が判断すべき点と AI が進
    cp FORK_FEATURES/FORK_FEATURE_16/issue.md "$B"
    ```
 
-2. `"$B"` を編集して山括弧の部分をすべて埋め、題名を変数に入れる。
+2. `"$B"` を編集して山括弧の部分をすべて埋め、題名を変数に入れる。初期値のままだと手順3で止まる。
 
    ```sh
-   T="題名をここに書く"
+   T="〈題名〉"
    ```
 
-3. 本文と題名を検査し、未記入がなければ投稿する。
+3. 本文と題名を検査し、未記入がなければ投稿する。本文が空か存在しない場合と、題名が空の場合も止まる。
 
    ```sh
-   if grep -n '〈' "$B" || printf '%s\n' "$T" | grep '〈'; then echo "未記入あり"; else gh issue create --repo "$R" --title "$T" --body-file "$B"; fi
+   if [ ! -s "$B" ] || [ -z "$T" ] || grep -n '〈' "$B" || printf '%s\n' "$T" | grep '〈'; then echo "未記入あり"; else gh issue create --repo "$R" --title "$T" --body-file "$B"; fi
    ```
 
-PR は手順3の `gh issue create …` を `gh pr create --repo "$R" --base fork --title "$T" --body-file "$B"`、コメントは `gh issue comment 〈番号〉 --repo "$R" --body-file "$B"` に替える。書式のファイル自体は書き換えない。検査は記号そのものを探すため、本文で山括弧に触れるときは記号を書かずに言葉で表す。
+PR では、手順1の `issue.md` を `pr.md` に、手順3の `gh issue create …` を `gh pr create --repo "$R" --base fork --title "$T" --body-file "$B"` に替える。コメントでは、手順1の書式を `comment-start.md`・`comment-result.md`・`hold.md`・`hold-resolved.md` のうち使うものに替え、題名がないため手順2の題名を省いて次で投稿する。
+
+```sh
+N="〈Issue 番号〉"
+if [ ! -s "$B" ] || grep -n '〈' "$B" || printf '%s\n' "$N" | grep '〈'; then echo "未記入あり"; else gh issue comment "$N" --repo "$R" --body-file "$B"; fi
+```
+
+書式のファイル自体は書き換えない。検査は記号そのものを探すため、本文で山括弧に触れるときは記号を書かずに言葉で表す。
 
 投稿後に本文を直すときは `gh api -X PATCH repos/"$R"/pulls/〈番号〉 -F body=@"$B"`（Issue は `issues/〈番号〉`）を使う。2026-12-12 時点、このリポジトリでは `gh pr edit` と、既定の出力の `gh issue view`・`gh pr view` が旧 Projects の廃止に伴う GraphQL エラーで失敗した。表示は `gh issue view 〈番号〉 --repo "$R" --json title,body,comments` のように `--json` で項目を指定すると読める。
 
