@@ -10,6 +10,7 @@ Issue #15 ｜ 2026-12-12 ｜ 対象ブランチ `fork` ｜ 確認した Claude C
 |---|---|
 | [request.md](request.md) | 初回のレビューを依頼する |
 | [request-rereview.md](request-rereview.md) | 修正後に同じ担当へ再レビューを依頼する |
+| [run-review.sh](run-review.sh) | 推奨方式でレビュー担当を起動する。初回と `--resume` による再レビューの両方（[使い方](#スクリプトで起動する)） |
 | [result.md](result.md) | レビュー結果の採否を Issue に記録する（`gh issue comment --body-file`） |
 
 依頼文は作業用の場所に写して `〈〉` をすべて埋めてから渡す。書式ファイル自体は書き換えない。埋め方と未記入の検査は [#16 の書式](https://github.com/m-miyawaki-m/everything-claude-code/issues/16) と同じ。
@@ -17,9 +18,9 @@ Issue #15 ｜ 2026-12-12 ｜ 対象ブランチ `fork` ｜ 確認した Claude C
 ## 流れ
 
 1. 作成担当が PR を作り、Issue に経過を残す。
-2. 進行役が `request.md` を埋め、下の方法でレビュー担当を起動する。対象コミットは PR の head SHA に固定する。
+2. 進行役が `request.md` を埋め、下の方法（通常は [run-review.sh](run-review.sh)）でレビュー担当を起動する。対象コミットは PR の head SHA に固定する。
 3. レビュー担当は読み取り専用で確認し、判定と指摘を返す。
-4. 進行役がレビュー用のチェックアウトで `git status --short` を実行し、出力が空であることを確かめる（下の「レビュー終了後の確認」）。
+4. 進行役がレビュー用のチェックアウトで `git status --short --untracked-files=all` を実行し、出力が空であることを確かめる（下の「レビュー終了後の確認」）。
 5. 作成担当（または進行役）が指摘を検証し、採否と理由を `result.md` の書式で Issue に残す。採用した指摘を修正して push する。
 6. 進行役が同じレビュー担当に `request-rereview.md` を渡し、終了後に 4 と同じ確認をする。下の終了条件を満たすまで 5・6 を繰り返す。
 7. 進行役は、レビューで承認可となった SHA と PR の head が一致することを確かめてからマージする。
@@ -32,6 +33,35 @@ Issue #15 ｜ 2026-12-12 ｜ 対象ブランチ `fork` ｜ 確認した Claude C
 
 レビューの前に、進行役がレビュー用のチェックアウトで `git fetch origin` を済ませておく。レビュー担当は fetch できない。
 
+#### スクリプトで起動する
+
+[run-review.sh](run-review.sh) が下の「スクリプトが実行する内容」と終了後の確認をまとめて行う。レビュー用のチェックアウトで実行する。
+
+```sh
+git show origin/fork:FORK_FEATURES/FORK_FEATURE_15/run-review.sh > 〈作業用の場所〉/run-review.sh
+sh 〈作業用の場所〉/run-review.sh 〈埋めた依頼文〉 〈結果ファイル〉                  # 初回
+sh 〈作業用の場所〉/run-review.sh 〈埋めた依頼文〉 〈結果ファイル〉 〈セッション ID〉  # 再レビュー（--resume）
+```
+
+| 終了コード | 意味 | 次の操作 |
+|---|---|---|
+| 0 | 完了。作業ツリーに変更なし | 結果を使う |
+| 1 | 完了したが、作業ツリーに変更がある | 結果を使う前に、下の「レビュー終了後の確認」のとおり調べる |
+| 2 | 引数・依頼文の誤り。起動していない | 表示された理由を直す |
+| 3 | 起動・実行の失敗、または結果がエラー | 結果ファイル（あれば）と表示を読む |
+
+- **作業用の場所・依頼文・結果ファイルは、レビュー用のチェックアウトの外に置く。** 中に置くと、それ自体が未追跡ファイルとして終了後の確認に出る。スクリプトは結果ファイルの置き場所がチェックアウト内なら終了コード2で止める。
+- **スクリプトは `fork` ブランチから写して使う。** チェックアウトが PR の head にあると、その中の `run-review.sh` は PR が変えた版になりうる。レビュー対象に起動方法を決めさせない。
+- 出力の1行目が `session_id: 〈ID〉`、以降がレビュー結果、最後が終了後の確認の結果。再レビューにはこの ID を3つ目の引数に渡し、依頼文は `request-rereview.md` を使う。
+- 起動しない条件：依頼文がない・空・未記入の `〈〉` が残る、結果ファイルが既にある（上書きしない）、結果ファイルの置き場所がないかチェックアウト内、git のチェックアウト外、作業ツリーに既に変更がある（終了後の確認ができないため）。
+- 結果は一時ファイルに書き、完了してから結果ファイルの名前に移す。そのため**結果ファイルが空でなく存在すれば完了している**。別のペインで実行して待つ場合は `until [ -s 〈結果ファイル〉 ]; do sleep 10; done` で待つ。`claude` が何も返さずに失敗したときは結果ファイルができない。結果がエラー（`is_error`）のときは結果ファイルができる。そのため待つだけでなく、ペインの表示と終了コードも確かめる。
+- Herdr の新しいペインに `herdr pane send-keys` などでコマンドを送る場合は、ペインにシェルのプロンプトが出たことを確かめてから送る（進行役の試行で得た注意。プロンプトが出る前に送った場合の挙動は確かめていない）。
+- レビュー担当にスクリプトを試させるなど、その回だけ許可を足す場合は、`REVIEW_ALLOW_EXTRA='Bash(〈コマンド〉 *)' sh 〈作業用の場所〉/run-review.sh …` のように環境変数で渡す。
+
+#### スクリプトが実行する内容
+
+手で実行する場合も同じ。
+
 ```sh
 ALLOW='Bash(gh pr view *) Bash(gh pr diff *) Bash(gh pr checks *) Bash(gh issue view *) Bash(git log *) Bash(git show *) Bash(git diff *) WebFetch(domain:code.claude.com)'
 DENY='Edit Write NotebookEdit mcp__* Bash(git diff *--output*) Bash(git log *--output*) Bash(git show *--output*)'
@@ -39,12 +69,14 @@ P="〈埋めた依頼文のファイル〉"
 O="〈結果を保存するファイル〉"
 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p --setting-sources "" --permission-mode dontAsk \
   --allowedTools "$ALLOW" --disallowedTools "$DENY" \
-  --output-format json "$(cat "$P")" > "$O"
+  --output-format json "$(cat "$P")" < /dev/null > "$O"
 node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(j.session_id);console.log(j.result)' "$O"
 ```
 
 - 出力の1行目がセッション ID、以降がレビュー結果。セッション ID は再レビューに使うため Issue か手元に控える。
-- 再レビューは同じフラグに `--resume 〈セッション ID〉` を加え、`request-rereview.md` を渡す。前回の文脈が引き継がれることを確認した。
+- 再レビューは同じフラグに `--resume 〈セッション ID〉` を加え、`request-rereview.md` を渡す。前回の文脈が引き継がれることを確認した（スクリプトでの確認は下の「検証」）。
+- 結果ファイルは `>` で先に空のまま作られ、終了時に書かれる。空でないことで待つ場合は、スクリプトのように一時ファイルに書いてから移す。
+- `< /dev/null` で標準入力を閉じる。端末から実行すると、`claude -p` が「no stdin data received in 3s」と警告し、3秒待ってから進む（2.1.346 で確認）。
 - **`--setting-sources ""` は必須。** これがないとユーザー設定などの `permissions.allow` が許可に加わる。`dontAsk` でもこれらの規則で許可された呼び出しは実行される（同上）。試験では、ユーザー設定に `Bash(git *)` と `Bash(rm *)` がある環境で、このフラグを外すと `rm` と `git tag` が実行された。付けると両方とも拒否された。
 - `--setting-sources ""` は user・project・local のすべての設定を外す。そのため、設定ファイルとそのフック、CLAUDE.md と `.claude/rules/`、スキル・コマンド・サブエージェントが、ユーザーとプロジェクトの両方で読み込まれない（[公式: settingSources](https://code.claude.com/docs/en/agent-sdk/claude-code-features#control-filesystem-settings-with-settingsources)）。試験でも、プロジェクトの CLAUDE.md は文脈になかった。守らせたい規約は依頼文の「前提」に書いて渡す。
 - 一方で、自動メモリ、managed settings、`~/.claude.json`、claude.ai の MCP コネクタは `--setting-sources` に関係なく読み込まれる（[公式: settingSources が制御しないもの](https://code.claude.com/docs/en/agent-sdk/claude-code-features#what-settingsources-does-not-control)）。作成担当と同じチェックアウトで動かすと、作成担当が残したメモリがレビュー担当に入る。これを防ぐため `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` を付ける（同上）。MCP のツールは `DENY` の `mcp__*` で外す。
@@ -52,7 +84,7 @@ node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));console
 - `Read`・`Grep`・`Glob` は許可に入れない。`dontAsk` でも作業ディレクトリ内の読み取りは許可なしで動き（[公式: 権限モード](https://code.claude.com/docs/en/permissions#permission-modes)）、外の読み取りは拒否される。許可に入れると、作成担当のセッション記録など作業ディレクトリ外のファイルも読めてしまう。
 - 外部の文書は `WebFetch(domain:code.claude.com)` だけを許可する。試験では、このドメインは読めて、他のドメインは拒否された。別の文書で根拠を確かめる回は、そのドメインを `ALLOW` に足し、依頼文に書く。
 - Issue のコメントは `gh issue view 〈番号〉 --repo m-miyawaki-m/everything-claude-code --json body,comments` で読む。既定の出力はこのリポジトリでは GraphQL エラーになる（#16 で確認）。`gh api` は書き込みにも使えるため許可しない。
-- レビュー担当にスクリプトを試させたい場合（PR #21 では条件分岐を試行した）は、その回だけ必要なコマンドを `ALLOW` に足し、依頼文に書く。
+- レビュー担当にスクリプトを試させたい場合（PR #21 では条件分岐を試行した）は、その回だけ必要なコマンドを `ALLOW` に足し（スクリプトでは `REVIEW_ALLOW_EXTRA`）、依頼文に書く。
 - 許可規則はコマンド全体と照合される。`cd`・パイプ・`&&`・`;`・リダイレクトを付けたコマンドは許可に一致せず拒否される。PR #25 のレビューでは、レビュー担当が `git diff` を実行できずに判定を保留し、同じセッションを再開して単独で実行するよう指示するとすべて実行できた（[#15 の記録](https://github.com/m-miyawaki-m/everything-claude-code/issues/15#issuecomment-7651648870)）。依頼文の「確認すること」にこの注意を入れてある。
 
 ### 代替：plan モードで対話的に起動する
@@ -74,10 +106,11 @@ CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude --setting-sources "" --permission-mode 
 レビュー担当の1回の実行が終わるたびに、進行役がレビュー用のチェックアウトで次を実行する。
 
 ```sh
-git status --short
+git status --short --untracked-files=all
 ```
 
 - 出力が空なら、作業ツリーに変更はない。結果を使ってよい。
+- `--untracked-files=all` は、git の設定 `status.showUntrackedFiles=no` があっても未追跡ファイルを出すために付ける。コマンドラインの指定が設定より優先される。
 - 何か出たら、その回の結果を使う前に、何がどう変わったかを調べて Issue に記録する。変更は進行役が戻す。判定の扱いは進行役が決める。
 - 推奨方式でも行う。許可と拒否はコマンドの文字列で照合するため、書き込みを確実には防げない（下の「限界」）。
 - 経緯：PR #25 のレビュー担当（plan モード、設定読み込みあり、許可ツールの限定なし）では、2回目のレビューの後に画面が auto モードになり、チェックアウトに空の未追跡ファイルが1つ作られていた。原因は特定していない（[#15 の記録](https://github.com/m-miyawaki-m/everything-claude-code/issues/15#issuecomment-7651604173)）。
@@ -169,4 +202,13 @@ git status --short
 | `gh pr view`・`git log`・`git diff` | 実行できた |
 | `--resume` で再開し `gh pr comment` | 前回の文脈を保ち、投稿は拒否。PR #18 のコメント数は0のまま |
 
-**未検証**　この方法での実際の PR レビュー（試験は権限の確認のみ）。PR #18 の事例は plan モードによる。Windows や他のシェルでの引用符の扱い。管理者設定（managed settings）がある環境での挙動。
+[run-review.sh](run-review.sh) は、マージ済みの PR #33 を対象に、初回（`83af90a`）と `--resume` による再レビュー（`83af90a`→`b78b5a9`）を実行して確かめた（[#32 の実行記録](https://github.com/m-miyawaki-m/everything-claude-code/issues/32#issuecomment-7652462102)）。
+
+| 試したこと | 結果 |
+|---|---|
+| 初回 | 終了コード0。承認可、軽微2件（#30 の採否記録と同じ2件）。拒否0件、終了後の `git status --short` は空 |
+| 初回のセッション ID で再レビュー | 終了コード0。同じセッションで再開し、前回の2件を解消と判定。拒否0件、`git status --short` は空 |
+| 実行中の結果ファイル | 存在せず、一時ファイルだけがあった |
+| 終了コード1・3 | `claude` を偽のコマンドに置き換えて確かめた。作業ツリーの変更で1、エラーの結果と出力なしで3 |
+
+**未検証**　Herdr のペインに送って実行する使い方。マージ前の PR でのスクリプトによるレビュー（試したのはマージ済みの PR #33）。PR #18 の事例は plan モードによる。Windows や他のシェルでの引用符の扱い。管理者設定（managed settings）がある環境での挙動。
