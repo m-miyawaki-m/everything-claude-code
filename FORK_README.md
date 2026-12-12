@@ -91,7 +91,7 @@ Codex なら引用符の中身に「まず計画だけを提示して」を添�
 
 [continuous-agent-loop](skills/continuous-agent-loop/SKILL.md) は CI・PR 管理向けに `continuous-pr`、依存関係のある仕様分解向けに `rfc-dag` を案内している。[loop-start](commands/loop-start.md) の役割は停止条件を含む準備と起動・監視コマンドの提示。導入だけで Issue 選択からマージまで動くことは確認していない。
 
-そこで公式の仕組みを補う独自の開発基盤をこのフォークで設計し、実験で確かめた（第2マイルストーン、結果は [#17](https://github.com/m-miyawaki-m/everything-claude-code/issues/17)）。独立した A・B と A に依存する C で、B が所有者の判断待ちの間も A が進み、AI が A と C をレビュー・マージした。重複着手と依存の無視は 0 件だった。
+そこで公式の仕組みを補う独自の開発基盤をこのフォークで設計し、実験で確かめた（第2マイルストーン、[実験結果](https://github.com/m-miyawaki-m/everything-claude-code/issues/17#issuecomment-7652797989)）。独立した A・B と A に依存する C で、B が所有者の判断待ちの間も A が進み、AI が A と C をレビュー・マージした。重複着手と依存の無視は 0 件だった。未確認の点もある：Herdr 自体の再起動後の復元、実作業での3件並行、修正3回で止める条件（今回は発生しなかった）。
 
 ### 独自の開発基盤 ｜ Issue からマージまでの使い方
 
@@ -105,7 +105,7 @@ Codex なら引用符の中身に「まず計画だけを提示して」を添�
 | 4. マージ | 必須チェック2件と最新の `fork` を満たせば AI がマージする。チェック機構を変える PR だけは所有者がマージする | [必須チェックと保護設定](FORK_FEATURES/FORK_FEATURE_13/README.md) |
 | 5. 判断待ち | 理由・判断してほしい点・再開条件を Issue に書き、独立した Issue を続ける | [書式](FORK_FEATURES/FORK_FEATURE_16/README.md) |
 
-**人間が関わる場面**は、判断待ちへの回答、チェック機構を変える PR のマージ、保護設定の変更の3つ。AI の権限設定で、保護設定の変更と管理者マージは拒否している（[#31](https://github.com/m-miyawaki-m/everything-claude-code/issues/31)）。
+**人間が関わる場面**は、判断待ちへの回答、チェック機構を変える PR のマージ、保護設定の変更の3つ。所有者の端末のローカル設定で、AI による保護設定の変更と管理者マージの主な手段を拒否している。この fork を clone した別の環境には効かず、`curl` など別の手段は止められない（[限界](FORK_FEATURES/FORK_FEATURE_13/README.md)、[#31](https://github.com/m-miyawaki-m/everything-claude-code/issues/31)）。
 
 ## 調査・開発は別セッションでレビューする
 
