@@ -160,9 +160,14 @@ EOF
 ```sh
 R=m-miyawaki-m/everything-claude-code
 N=<PR番号>
+
+# 0. PR を最新の fork に追従させ、チェックの再実行が終わるのを待つ（strict のため、古い base の結果ではマージできない）
+gh pr update-branch $N --repo $R
+sleep 15
+gh pr checks $N --repo $R --watch
 SHA=$(gh pr view $N --repo $R --json headRefOid -q .headRefOid)
 
-# 0. 失敗の理由が「チェック機構の変更」だけであることを確かめる
+#    失敗の理由が「チェック機構の変更」だけであることを確かめる
 #    fork-docs-links が success、official-files-unchanged だけが failure であること
 gh api repos/$R/commits/$SHA/check-runs \
   -q '.check_runs[] | select(.app.id == 15368) | [.name, .conclusion] | @tsv'
@@ -182,7 +187,7 @@ gh api -X POST repos/$R/branches/fork/protection/enforce_admins
 gh api repos/$R/branches/fork/protection/enforce_admins -q .enabled
 ```
 
-手順0の条件を満たさなければ、手順1以降に進まない。手順0では、check-runs API と run ログの取得方法を検証用 PR #20 の実行で確認した。最後の `##[error]Process completed with exit code 1.` は終了コードの行なので無視する。手順2が失敗した場合も、必ず手順3を実行して設定を戻す。実行した日時・PR・戻した結果を #13 か対象 Issue に記録する。保護設定を適用する前は、チェックの失敗はマージを止めない。それでも、この種の PR は所有者の確認なしにマージしない運用とする。
+手順0の `gh pr update-branch` は、PR がすでに最新なら何もせずに終わる。`gh pr checks --watch` は、チェックが失敗すると終了コード1で終わるが、この手順では想定どおりの結果である。手順0の条件を満たさなければ、手順1以降に進まない。手順0では、check-runs API と run ログの取得方法を検証用 PR #20 の実行で確認した。最後の `##[error]Process completed with exit code 1.` は終了コードの行なので無視する。手順2が失敗した場合も、必ず手順3を実行して設定を戻す。実行した日時・PR・戻した結果を #13 か対象 Issue に記録する。保護設定を適用する前は、チェックの失敗はマージを止めない。それでも、この種の PR は所有者の確認なしにマージしない運用とする。
 
 ## 検証
 
