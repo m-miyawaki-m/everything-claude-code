@@ -127,4 +127,5 @@ Codex なら引用符の中身に「まず計画だけを提示して」を添�
 
 - `main` は本家同期用。独自の入口は `fork` ブランチのこのファイル。GitHub で公式 README が表示されたらブランチを `fork` に切り替える。
 - 公式ファイルは細部も含めて変更しない。今後の独自機能は `FORK_FEATURES/FORK_FEATURE_番号/` に分け、採用理由・使い方・検証結果を記録する。
+- Issue・PR・判断待ちの書き方は [FORK_FEATURES/FORK_FEATURE_16](FORK_FEATURES/FORK_FEATURE_16/README.md) の書式を使う。
 - この命名は管理上の約束。AI に読ませるときは「fork ブランチの FORK_README.md を読んで」と明示する。自動読み込みや変更防止の仕組みは未実装。
