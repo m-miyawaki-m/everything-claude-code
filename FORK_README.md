@@ -29,7 +29,7 @@ ECC は、AI に開発を頼むときの手順、専門担当、作業規約、�
 
 **マージの判断**
 
-受入条件・独立レビュー・必須チェック・リポジトリの承認条件をすべて満たした `fork` 宛ての PR は AI がマージできる。fork 宛て PR で動く必須チェックが整うまでは、文書のみの PR に限り手動検証の結果を記録してマージする。判断が必要なら理由と再開条件を対象 Issue に残し、独立した作業に進む。経緯は[運営方針](https://github.com/m-miyawaki-m/everything-claude-code/issues/1)、保護設定は [#13](https://github.com/m-miyawaki-m/everything-claude-code/issues/13) を参照。
+受入条件・独立レビュー・必須チェック・リポジトリの承認条件をすべて満たした `fork` 宛ての PR は AI がマージできる。fork 宛て PR で動く必須チェックが整うまでは、文書のみの PR に限り手動検証の結果を記録してマージする。判断が必要なら理由と再開条件を対象 Issue に残し、独立した作業に進む。経緯は[運営方針の更新](https://github.com/m-miyawaki-m/everything-claude-code/issues/1#issuecomment-7650765562)、保護設定は [#13](https://github.com/m-miyawaki-m/everything-claude-code/issues/13) を参照。
 
 ## 構造 ｜ 一つの依頼がどう処理されるか
 
@@ -104,9 +104,11 @@ Codex なら引用符の中身に「まず計画だけを提示して」を添�
 | [#16](https://github.com/m-miyawaki-m/everything-claude-code/issues/16) | Issue・PR の書式と判断待ちの記録方法 |
 | [#17](https://github.com/m-miyawaki-m/everything-claude-code/issues/17) | 上の実験の実施と判定（#13〜#16 の完了後） |
 
+進捗は各 Issue を参照。
+
 ## 調査・開発は別セッションでレビューする
 
-原則として、一つの調査記録や PR ごとに、作成担当とは別の Claude Code セッションをレビュー担当として立ち上げる。作成担当が人間との窓口を務める。同じ製品の別セッションで独立性を保てるかと詳しい手順は [#15](https://github.com/m-miyawaki-m/everything-claude-code/issues/15) で検証する。
+原則として、一つの調査記録や PR ごとに、作成担当とは別の Claude Code セッションをレビュー担当として立ち上げる。作成担当が人間との窓口を務める。同じ製品の別セッションで独立性を保てるかの検証と詳しい手順は [#15](https://github.com/m-miyawaki-m/everything-claude-code/issues/15) で決める。
 
 1. 作成担当は目的・受入基準・対象コミット・比較元・検証方法を渡す。未コミットの変更は差分も渡す。
 2. レビュー担当は読み取り専用で原典や差分を確認し、重要度・該当箇所・根拠・修正案を返す。問題がなければ確認範囲と未検証事項を残す。
