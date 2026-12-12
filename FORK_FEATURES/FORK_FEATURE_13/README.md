@@ -196,7 +196,7 @@ gh api repos/$R/branches/fork/protection/enforce_admins -q .enabled
 
 | 操作 | gh 2.45 での状況 | 対応 |
 |---|---|---|
-| `gh pr update-branch` | 存在しない（unknown command） | REST の `PUT repos/<R>/pulls/<N>/update-branch` を使う |
+| `gh pr update-branch` | 存在しない（unknown command） | REST の `PUT repos/<R>/pulls/<N>/update-branch` を使う。PR がすでに最新なら HTTP 422「There are no new commits on the base branch.」で終わり、PR は変わらない（#25 で確認）。その場合はそのまま次へ進む |
 | `gh pr checks --watch`、`gh pr view --json`、`gh run list --commit`、`gh run view --log-failed`、`gh pr merge --admin` | 存在する（`--help` で確認） | そのまま使う |
 | `gh pr edit`、`--json` を付けない `gh pr view`・`gh issue view` | Projects (classic) の廃止に伴う GraphQL エラーで失敗する | 本文の更新は `gh api -X PATCH repos/<R>/pulls/<N> -F body=@<ファイル>`、表示は `--json` を付けて使う |
 | `gh pr merge --admin` の実行 | 同じ GraphQL エラーが出るかは未確認 | 失敗したら、手順3の前に REST の `gh api -X PUT repos/<R>/pulls/<N>/merge -f merge_method=squash` か Web 画面でマージする（どちらも未検証）。手順3で設定を戻した後は、どちらでもマージできなくなる |
