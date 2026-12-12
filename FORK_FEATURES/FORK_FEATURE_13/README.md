@@ -112,29 +112,35 @@ EOF
 - 独立レビューを GitHub の承認として強制するには、所有者とは別のアカウントか GitHub App のトークンでレビューする必要がある。現在の単一アカウント運用では承認数を 0 にするしかない。
 - `pull_request` で起動するチェックは PR 側のワークフロー定義と判定コードを使う。PR が `fork-guard.yml` や `fork-guard.js` を書き換えればチェックを弱められる。発行元は GitHub Actions のままなので、app_id の固定でも防げない。対策は次節（選択肢 C を採用）。
 - `enforce_admins` は、有効な間の `--admin` マージを止めるだけである。所有者と同じトークンを持つ AI は、技術的には `enforce_admins` を外すことも保護設定を削除することもできる。「AI は保護設定を変更しない、所有者の手順を実行しない」は運用上の約束で、GitHub 側の歯止めではない。
-- 技術的な歯止めとして、Claude Code の権限設定で保護設定の解除・削除と `--admin` マージを deny にする案を推奨する（未適用・未検証）。公式ファイルを変更しないよう、各自のユーザー設定（`~/.claude/settings.json`）か、コミットしないローカル設定（`.claude/settings.local.json`）に置く。進行役が保護設定を適用する GET・PUT は止めない。
+- 技術的な歯止めとして、Claude Code の権限設定で、保護設定の変更・削除と、管理者権限や REST によるマージを deny にしている。2026-12-12 に所有者の判断で、このリポジトリ本体の `.claude/settings.local.json`（公式 `.gitignore` でコミット対象外）に適用した（[#31](https://github.com/m-miyawaki-m/everything-claude-code/issues/31)）。
 
   ```json
   {
     "permissions": {
       "deny": [
-        "Bash(gh api *-X DELETE*/protection*)",
-        "Bash(gh api *--method DELETE*/protection*)",
-        "Bash(gh api */protection*-X DELETE*)",
-        "Bash(gh api */protection*--method DELETE*)",
+        "Bash(gh api -*protection*)",
+        "Bash(gh api * -*protection*)",
+        "Bash(gh api *protection* -*)",
+        "Bash(gh api -*pulls/*/merge*)",
+        "Bash(gh api * -*pulls/*/merge*)",
+        "Bash(gh api *pulls/*/merge* -*)",
+        "Bash(gh api graphql*ranchProtectionRule*)",
+        "Bash(gh api graphql*mergePullRequest*)",
         "Bash(gh pr merge *--admin*)",
-        "Bash(gh api *-X PUT*/pulls/*/merge*)",
-        "Bash(gh api *--method PUT*/pulls/*/merge*)",
-        "Bash(gh api */pulls/*/merge*-X PUT*)",
-        "Bash(gh api */pulls/*/merge*--method PUT*)"
+        "Bash(curl *protection*)",
+        "Bash(curl *pulls/*/merge*)"
       ]
     }
   }
   ```
 
-  REST のマージ（`PUT pulls/<N>/merge`）は、所有者手順のマージブロックで使う経路なので、あわせて止める。AI の通常のマージは `--admin` を付けない `gh pr merge` なので、この設定の影響を受けない。
-
-  この方法はコマンド文字列との一致で判定するため、引数の書き方を変えたり、`curl` など別の手段を使ったりすれば迂回できる。誤操作を減らすための措置で、完全な防止にはならない。
+  - **止めるもの**　保護設定（`…/protection` 配下）と REST のマージ（`pulls/<N>/merge`）に対する、オプション付きの `gh api` すべて。`-X`・`--method` の値や書き方（`-XDELETE`、`--method=DELETE`、小文字）を問わず、メソッドを書かずに `-f`・`-F`・`--input` で POST になる場合も含む。あわせて GraphQL の保護ルール操作と `mergePullRequest`、`gh pr merge --admin`、`curl` による同じ URL への操作を止める。
+  - **止めないもの**　`--admin` を付けない `gh pr merge`、オプションなしの GET（`gh api repos/<R>/branches/fork/protection`）、update-branch、check-runs などの読み取り。
+  - **副作用**　保護設定の GET に `-q`・`--jq` を付けると止まる。整形はパイプで別のコマンドに渡す。保護設定の適用・復帰（PUT・POST）は、所有者が自分の端末で実行する手順になる。進行役は GET で確認するだけにする。
+  - **効く範囲**　本体の作業ツリーと、そこから作った worktree（`issue-<番号>` など）のすべてで効いた。worktree 側に `.claude/` が無くても本体の設定が読まれる（#31 で観測、公式資料では未確認）。他のプロジェクトには効かない。権限モードが `bypassPermissions`・`auto` でも拒否される。
+  - **確かめ方**　`gh` を引数を記録するだけの偽物に差し替え、架空のリポジトリ名で `claude -p` に実行させ、結果の `permission_denials` と記録で判定した。結果は #31 にある。
+  - **限界**　コマンド文字列との一致で判定するため、`gh` 以外の手段（`wget`、Node.js や Python のスクリプト）、GraphQL の本文をファイルから渡す形（`-F query=@ファイル`）は止められない。誤操作を減らすための措置で、完全な防止にはならない。
+  - **置き直すとき**　本体を作り直した場合は、上の deny を `.claude/settings.local.json` の `permissions.deny` に追記する。既存の項目は消さない。
 - base との衝突がある PR は仮マージを作れず、チェックが起動しない。必須チェックが未完了のままになるため、マージもされない。
 
 ## チェック自体の改変への対策（C を採用）
@@ -262,3 +268,4 @@ restore
 - PR Burst Guard の startup_failure の原因の確定、`main` での公式 CI 失敗の原因。
 - 所有者のマージ手順（update-branch が実際にマージを作る場合、`enforce_admins` の一時解除、REST による迂回マージ、復帰）の実機確認。#25 が最初の対象。
 - ページ内アンカー（`#節名`）と外部 URL のリンク切れは検査しない。
+- deny を適用したとき既に起動していたセッションに、再起動なしで反映されるか。所有者が端末から直接実行するコマンド（Claude Code の外）は deny の対象外。
