@@ -11,7 +11,13 @@ if [ ! -s "$P" ]; then echo "依頼文がないか空: $P" >&2; exit 2; fi
 if grep -n '〈' "$P" >&2; then echo "依頼文に未記入の〈〉がある（上の行）" >&2; exit 2; fi
 if [ -e "$O" ]; then echo "結果ファイルが既にある: $O（上書きしない。別の名前を指定する）" >&2; exit 2; fi
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo "git のチェックアウト内で実行する" >&2; exit 2; fi
-if [ -n "$(git status --short)" ]; then echo "作業ツリーに変更がある。終了後の確認ができないため起動しない" >&2; git status --short >&2; exit 2; fi
+# 結果ファイルはチェックアウトの外に置く（中に置くと、それ自体が終了後の確認で変更として出る）
+TOP=$(cd "$(git rev-parse --show-toplevel)" && pwd -P)
+OD=$(cd "$(dirname "$O")" 2>/dev/null && pwd -P) || { echo "結果ファイルの置き場所がない: $(dirname "$O")" >&2; exit 2; }
+case "$OD/" in "$TOP"/*) echo "結果ファイルがレビュー用のチェックアウト内にある: $O（外に置く）" >&2; exit 2 ;; esac
+# --untracked-files=all は、設定 status.showUntrackedFiles に関係なく未追跡ファイルを出すため
+ST='git status --short --untracked-files=all'
+if [ -n "$($ST)" ]; then echo "作業ツリーに変更がある。終了後の確認ができないため起動しない" >&2; $ST >&2; exit 2; fi
 
 ALLOW='Bash(gh pr view *) Bash(gh pr diff *) Bash(gh pr checks *) Bash(gh issue view *) Bash(git log *) Bash(git show *) Bash(git diff *) WebFetch(domain:code.claude.com)'
 DENY='Edit Write NotebookEdit mcp__* Bash(git diff *--output*) Bash(git log *--output*) Bash(git show *--output*)'
@@ -39,6 +45,6 @@ if (j.is_error || j.subtype !== "success") { console.error("結果がエラー: 
 ' "$O" || exit 3
 
 # レビュー終了後の確認
-CHG=$(git status --short)
+CHG=$($ST)
 if [ -n "$CHG" ]; then echo "作業ツリーに変更がある。結果を使う前に調べる:" >&2; printf '%s\n' "$CHG" >&2; exit 1; fi
-echo "git status --short: 変更なし"
+echo "git status --short --untracked-files=all: 変更なし"
