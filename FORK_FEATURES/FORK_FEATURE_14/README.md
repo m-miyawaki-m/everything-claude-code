@@ -117,6 +117,14 @@ Issue #14 ｜ 2026-12-12 ｜ 対象ブランチ `fork` ｜ 確認した Herdr 0.
 
    タイムアウトや `agent_prompt_stalled` で戻っても、依頼が届いていないとは限らない。`herdr agent get` と `agent read` で状態を確かめてから、再送するか決める。
 
+5. セッション ID を控える。ペインが閉じたあとは `agent get` で引けなくなる可能性があるため（閉じたペインでは確かめていない）、起動の直後に控える（[#37](https://github.com/m-miyawaki-m/everything-claude-code/issues/37)）。
+
+   ```sh
+   herdr agent get ecc-w〈番号〉 | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const a=JSON.parse(s).result.agent;console.log(a.name,a.agent_session&&a.agent_session.value,a.cwd)})'
+   ```
+
+   `agent_session.value` がセッション ID（UUID）。作業担当の中からは環境変数 `CLAUDE_CODE_SESSION_ID` でも読める（同じ値であることを確かめた）。控えは進行役の手元の作業メモに置き、Issue には書かない。ID が分からなくなっても、起動時の `-n ecc-w〈番号〉` の名前で `claude --resume ecc-w〈番号〉` を試せる（`claude --help` の記載による。未検証）。同じ名前のセッションが複数あれば一覧から選ぶことになるため、ID を優先する。
+
 ### 監視
 
 ```sh
@@ -147,7 +155,7 @@ PR を作って待機中の担当は、修正依頼に備えてペインを開�
 
 ## 再起動後の復元
 
-進行役や作業担当のセッションが終わっても、GitHub の記録だけで各 Issue の状態を判定でき、宣言済みの Issue に重複して着手しない。手元の会話や Herdr のペインには頼らない。
+進行役や作業担当のセッションが終わっても、GitHub の記録だけで各 Issue の状態を判定でき、宣言済みの Issue に重複して着手しない。状態の判定には、手元の会話や Herdr のペインには頼らない。
 
 ```sh
 R=m-miyawaki-m/everything-claude-code
@@ -159,7 +167,7 @@ gh api repos/$R/issues/〈番号〉/comments --jq '.[] | .created_at + " " + (.b
 | 観測 | 状態 | 次の操作 |
 |---|---|---|
 | Issue が open で `issue-<番号>` も、それを head とする PR もない | 未着手 | `claim.sh` で宣言する |
-| ブランチがあり、着手コメントがあり、PR がない | 着手済み（作業中か中断） | `agent list` に担当がいれば続ける。いなければ同じブランチで担当を起動し直す。宣言し直さない |
+| ブランチがあり、着手コメントがあり、PR がない | 着手済み（作業中か中断） | `agent list` に担当がいれば続ける。いなければ、控えたセッション ID があれば「作業担当の再開」で再開し、なければ同じブランチで担当を起動し直す。宣言し直さない |
 | ブランチがあり、着手コメントがない | 宣言の直後に中断 | 進行役が確かめ、着手コメントを補うか、取り下げる |
 | PR が open | レビュー・修正中 | [FORK_FEATURE_15](../FORK_FEATURE_15/README.md) の流れに戻る。承認可の SHA と PR の head を照合する |
 | PR がマージ済みで Issue が open | 完了待ち | 進行役が完了条件を確かめて閉じる |
@@ -167,6 +175,31 @@ gh api repos/$R/issues/〈番号〉/comments --jq '.[] | .created_at + " " + (.b
 | Issue が closed | 完了（completed）か中止（not planned） | なし |
 
 PR と Issue の対応は、PR の head ブランチ名 `issue-<番号>` と本文の `Refs #番号` で取る。作業担当を起動し直すときは、worktree が残っていればそこを使う。なければ、ローカルにブランチ `issue-<番号>` があれば `git worktree add 〈worktree の場所〉 issue-〈番号〉`、なければ「着手の宣言」の手順2で作る。
+
+### 作業担当の再開（`--resume`）
+
+着手済みで担当のペインが閉じた Issue は、控えたセッション ID（「起動」の手順5）で同じ会話を再開できる。新しい担当を起動し直すより、方針や途中の判断を引き継げる（[#37 の試行記録](https://github.com/m-miyawaki-m/everything-claude-code/issues/37#issuecomment-7652928875)）。
+
+1. 「起動」の手順1〜2と同じく、worktree を作業ディレクトリとするタブを作る。
+2. 同じ担当名で、`--resume` を付けて起動する。`--fork-session` は付けない（付けると新しいセッション ID になり、控えと合わなくなる）。
+
+   ```sh
+   herdr agent start ecc-w〈番号〉 --kind claude --pane 〈ペイン ID〉 --timeout 120000 -- --permission-mode auto --resume 〈セッション ID〉
+   ```
+
+   #37 の再開で進行役が実際にこの形で起動し、元と同じセッション ID で再開できた（[進行役の実行記録](https://github.com/m-miyawaki-m/everything-claude-code/issues/37#issuecomment-7653067590)）。担当名は `agent start` の引数で付き、`claude` の `-n` は使っていない。
+
+3. 再開を伝える。何が中断したかは担当自身も分からないため、確かめる順を依頼に含める。
+
+   > 再開しました。まず GitHub の記録（着手コメント、`issue-<番号>` のリモートの位置、PR の有無）と worktree の状態（`git status`、`git log`、未コミットの差分）を確かめ、重複して着手・コミット・PR 作成をしないことを確認してから続けてください。
+
+再開した担当は、上の表で状態を判定し、次を守る。
+
+- 着手コメントは投稿し直さない。PR があれば作り直さない。
+- 中断時に実行中だったコマンドは、完了したとは限らない。コミットや push の途中だった場合は、`git log` とリモートの位置（`git ls-remote origin refs/heads/issue-〈番号〉`）を見比べてからやり直す。未コミットの差分は、中断前に意図した内容と一致するかを読んで確かめる。
+- 中断と再開の経過（残ったもの、失われたもの）を Issue に残す。
+
+再開後もセッション ID は変わらず、Herdr のペイン ID は新しいものになる（#37 で確認）。セッション ID が分からなくなったときや、会話の記録が使えないときは、上の表に従って記憶のない担当を起動し直す。
 
 ## 公式 continuous-agent-loop・loop-start との対応
 
@@ -212,6 +245,6 @@ PR と Issue の対応は、PR の head ブランチ名 `issue-<番号>` と本�
 
 - 3件の作業担当を実作業で並行させたときの宣言（試行は2名で、作業内容のない Issue）。
 - Herdr 自体の再起動後に、ペインと担当名が残るか。復元は GitHub の記録だけで行う前提とした。
-- 作業担当の Claude Code セッションを `--resume` で再開する方法。
+- `--resume` に担当名を渡して再開する方法（セッション ID による再開は #37 で確認した）。
 - GitHub の依存関係を GitHub CLI 2.45 の `gh issue` コマンドで扱えるか（REST API で操作した）。
 - `/harness-audit`、`ecc loop-status` の実行。
