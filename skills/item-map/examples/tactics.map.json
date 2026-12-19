@@ -1,0 +1,16 @@
+{
+  "title": "戦術ライブラリ",
+  "description": "局面・戦術・カードを木で並べた地図。項目をクリックすると右に詳細が出ます。",
+  "statuses": [
+    {"id": "mastered", "label": "使いこなせる", "color": "green"},
+    {"id": "tried", "label": "試した", "color": "blue"},
+    {"id": "known", "label": "知っている", "color": "yellow"},
+    {"id": "todo", "label": "未確認", "color": "gray"}
+  ],
+  "relations": [
+    {"key": "counters", "label": "対策できる相手", "reverse": "これへの対策"},
+    {"key": "combos", "label": "組み合わせる", "reverse": "組み合わせ元"}
+  ],
+  "fields": [{"key": "source", "label": "出典"}],
+  "open": []
+}
