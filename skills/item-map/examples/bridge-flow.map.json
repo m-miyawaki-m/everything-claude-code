@@ -1,0 +1,78 @@
+{
+  "title": "高校〜大学 接続マップ",
+  "description": "分野ごとに、高校 → ギャップ → 大学 の順でたどれる地図。項目をクリックすると右に詳細が出ます。",
+  "statuses": [
+    {
+      "id": "lean",
+      "label": "Lean で書けた",
+      "color": "green"
+    },
+    {
+      "id": "paper",
+      "label": "紙で書ける",
+      "color": "blue"
+    },
+    {
+      "id": "read",
+      "label": "読んで分かった",
+      "color": "yellow"
+    },
+    {
+      "id": "todo",
+      "label": "未着手",
+      "color": "gray"
+    }
+  ],
+  "relations": [
+    {
+      "key": "needs",
+      "label": "前提",
+      "reverse": "これを前提にする項目"
+    }
+  ],
+  "fields": [
+    {
+      "key": "sq",
+      "label": "SuperQuick"
+    },
+    {
+      "key": "nyumon",
+      "label": "入門問題精講"
+    },
+    {
+      "key": "source",
+      "label": "出典"
+    },
+    {
+      "key": "proof",
+      "label": "証明の地図"
+    }
+  ],
+  "open": [
+    "S1"
+  ],
+  "flow": {
+    "relation": "needs",
+    "rows": "^S\\d+$",
+    "columns": [
+      {
+        "label": "高校",
+        "sub": "SuperQuick → 入門問題精講",
+        "match": "^A\\d"
+      },
+      {
+        "label": "ギャップ",
+        "sub": "高校と大学で扱いが変わる点",
+        "match": "^C\\d"
+      },
+      {
+        "label": "大学",
+        "sub": "集合論・初級編と Lean、この先の分野",
+        "match": "^[BD]\\d"
+      }
+    ],
+    "description": "高校｜ギャップ｜大学 の3列に項目を並べ、前提の関係を線で結んだ図。同じ項目は1か所にまとめ、線が合流する。項目を選ぶと、そこにつながる流れだけが光る。",
+    "up_label": "前提（左から来る線）",
+    "down_label": "これを前提にする項目（右へ出る線）"
+  }
+}

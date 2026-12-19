@@ -10,6 +10,7 @@
   map.json        設定 (題名・状態の種類と色・関係の種類・表示する項目)。省略すると既定値
   nodes/**/*.md   1項目1ファイル。先頭の --- ヘッダに id/title/parent/status など
   map.html        生成物 (直接は直さない)
+  flow.html       map.json に "flow" を書いたときだけ生成する流れ図 (列＝段階、行＝分野、線＝関係)
 """
 from __future__ import annotations
 
@@ -38,6 +39,7 @@ DEFAULT_CONFIG = {
         {"key": "source", "label": "出典"},
     ],
     "open": [],
+    "flow": None,
 }
 COLORS = ["green", "blue", "yellow", "gray", "red", "purple", "orange", "teal"]
 RESERVED = {"id", "title", "parent", "status", "related"}
@@ -66,6 +68,25 @@ def load_config(mapdir: Path) -> dict:
             die(f"map.json: relations の key に {r['key']} は使えない")
         r.setdefault("label", r["key"])
         r.setdefault("reverse", r["label"] + "（逆）")
+    fl = cfg.get("flow")
+    if fl:
+        keys = [r["key"] for r in cfg["relations"]]
+        fl.setdefault("relation", keys[0] if keys else None)
+        if fl["relation"] not in keys:
+            die(f"map.json: flow.relation は relations の key のどれか (今: {fl['relation']})")
+        cols = fl.get("columns") or []
+        if len(cols) < 2:
+            die("map.json: flow.columns に列を2つ以上書く")
+        for c in cols:
+            if "label" not in c or not ("match" in c or "value" in c):
+                die(f"map.json: flow.columns の各列に label と match (ID の正規表現) か value が要る: {c}")
+            if "value" in c and not fl.get("column_field"):
+                die("map.json: 列を value で決めるときは flow.column_field (項目の欄の名前) を書く")
+            if "match" in c:
+                try:
+                    re.compile(c["match"])
+                except re.error as e:
+                    die(f"map.json: flow.columns の match が正規表現として読めない ({c['match']}: {e})")
     return cfg
 
 
@@ -243,6 +264,9 @@ def build(mapdir: Path, out: Path) -> None:
     unreached = [i for i in nodes if i != "ROOT" and not _reaches_root(nodes, i)]
     if unreached:
         die(f"ROOT にたどり着かない項目: {unreached}")
+    flow_ids = build_flow(cfg, nodes, out.parent) if cfg.get("flow") else set()
+    for n in nodes.values():
+        n["inflow"] = n["id"] in flow_ids
 
     css = "".join(
         f".nd.s-{s['id']}{{background:var(--{s['color']});border-color:var(--{s['color']}b)}}"
@@ -253,12 +277,91 @@ def build(mapdir: Path, out: Path) -> None:
     page = (TEMPLATE
             .replace("__TITLE__", html.escape(cfg["title"]))
             .replace("__DESC__", html.escape(cfg["description"]))
+            .replace("<!--__FLOWLINK__-->", ' <a href="flow.html" class="flowlink">線で結んだ流れ図を開く →</a>'
+                     if flow_ids else "")
             .replace("/*__STATUS_CSS__*/", css)
             .replace("/*__CONFIG__*/null", safe(public_cfg))
             .replace("/*__DATA__*/null", safe(nodes)))
     out.write_text(page, encoding="utf-8")
     counts = {s: sum(1 for n in nodes.values() if n["status"] == s) for s in status_ids}
     print(f"{out}: {len(nodes)} 項目 {counts}")
+
+
+def build_flow(cfg: dict, nodes: dict, mapdir: Path) -> set:
+    """map.json の "flow" から流れ図 flow.html を作り、図に載せた項目の ID を返す。
+
+    列 (columns)：項目の ID が match (正規表現) に合う列、または column_field の値が value と同じ列。
+    行：flow.rows (ID の正規表現) に合う項目。省略すると ROOT 直下の項目。各項目は親をたどって最初の行に入る。
+    線：flow.relation の関係。既定では「書かれた相手 → 書いた項目」(前提を左に置く)。edge: "self" で逆向き。
+    """
+    fl = cfg["flow"]
+    cols = fl["columns"]
+    if fl.get("rows"):
+        row_ids = [i for i in nodes if re.search(fl["rows"], i)]
+    else:
+        row_ids = [i for i in nodes["ROOT"]["children"]]
+    row_ids.sort(key=natkey)
+    rows = set(row_ids)
+
+    def col_of(n: dict):
+        for ci, c in enumerate(cols):
+            if "match" in c and re.search(c["match"], n["id"]):
+                return ci
+            if "value" in c and n["fields"].get(fl.get("column_field", "")) == c["value"]:
+                return ci
+        return None
+
+    def row_of(nid: str):
+        p = nodes[nid]["parent"]
+        while p:
+            if p in rows:
+                return p
+            p = nodes[p]["parent"]
+        return None
+
+    items = {}
+    for n in nodes.values():
+        if n["id"] == "ROOT" or n["id"] in rows:
+            continue
+        ci = col_of(n)
+        if ci is None:
+            continue
+        r = row_of(n["id"])
+        if r is None:
+            die(f"{n['file']}: 流れ図の行 (flow.rows) のどれの下にも入っていない")
+        items[n["id"]] = {"id": n["id"], "title": n["title"], "status": n["status"], "fields": n["fields"],
+                          "html": n["html"], "col": ci, "row": r}
+    rel = next(r for r in cfg["relations"] if r["key"] == fl["relation"])
+    edges, skipped = [], 0
+    for nid, it in items.items():
+        for ref in nodes[nid]["rel"][rel["key"]]:
+            if ref not in items:  # 列に載らない項目 (分類など) への線は省く
+                skipped += 1
+                continue
+            edges.append([nid, ref] if fl.get("edge") == "self" else [ref, nid])
+    if not items:
+        die("流れ図に載る項目がない (flow.columns の match / value を確かめる)")
+    desc = fl.get("description") or (
+        "列ごとに項目を並べ、" + rel["label"] + "の関係を線で結んだ図。同じ項目は1か所にまとめ、線が合流する。"
+        "項目を選ぶと、そこにつながる流れだけが光る。")
+    data = {
+        "statuses": cfg["statuses"],
+        "fields": cfg["fields"],
+        "up": fl.get("up_label") or rel["label"] + "（左から来る線）",
+        "down": fl.get("down_label") or rel["reverse"] + "（右へ出る線）",
+        "cols": [{"label": c["label"], "sub": c.get("sub", "")} for c in cols],
+        "rows": [{"id": r, "title": nodes[r]["title"]} for r in row_ids
+                 if any(it["row"] == r for it in items.values())],
+        "items": sorted(items.values(), key=lambda it: natkey(it["id"])),
+        "edges": edges,
+    }
+    title = fl.get("title") or cfg["title"] + " 流れ図"
+    out = mapdir / "flow.html"
+    out.write_text(FLOW_TEMPLATE.replace("__TITLE__", html.escape(title)).replace("__DESC__", html.escape(desc))
+                   .replace("/*__DATA__*/null", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")),
+                   encoding="utf-8")
+    print(f"{out}: {len(items)} 項目, {len(edges)} 本の線" + (f" (列にない相手への {skipped} 本は省いた)" if skipped else ""))
+    return set(items)
 
 
 def _reaches_root(nodes: dict, nid: str) -> bool:
@@ -364,6 +467,7 @@ code{font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;font-siz
 a{color:var(--acc)}
 .links a{display:inline-block;margin:2px 10px 2px 0}
 .file{margin-top:22px;padding-top:10px;border-top:1px dashed var(--line);font-size:12px;color:var(--sub)}
+.flowlink{font-weight:700}
 .empty{color:var(--sub);font-size:13px;padding:16px}
 @media(max-width:860px){body{overflow:auto;height:auto}main{grid-template-columns:1fr}#wrap{height:62vh;border-bottom:1px solid var(--line)}aside{border-left:0}}
 @media(prefers-reduced-motion:no-preference){.nd{transition:box-shadow .15s}}
@@ -372,7 +476,7 @@ a{color:var(--acc)}
 <body>
 <header>
 <h1>__TITLE__</h1>
-<p>__DESC__</p>
+<p>__DESC__<!--__FLOWLINK__--></p>
 <div class="bar" id="bar"></div>
 </header>
 <main>
@@ -453,6 +557,7 @@ function showPanel() {
   const sec = (t, ids) => ids.length ? `<h3>${esc(t)}</h3><div class="links">${ids.map(link).join("<br>")}</div>` : "";
   for (const r of C.relations) h += sec(r.label, n.rel[r.key]) + sec(r.reverse, n.rev[r.key]);
   h += sec(C.related_label, n.related) + sec(C.children_label, n.children);
+  if (n.inflow) h += `<p><a href="flow.html#${esc(n.id)}">流れ図でこの項目を開く →</a></p>`;
   if (n.file) h += `<div class="file">ファイル：<code>${esc(n.file)}</code><br>状態を変えるときは <code>status:</code> を ${C.statuses.map(s => `<code>${esc(s.id)}</code>`).join(" / ")} に書き換えて生成し直す。</div>`;
   panel.innerHTML = h;
   panel.scrollTop = 0;
@@ -509,6 +614,177 @@ select(N[start] ? start : "ROOT", true);
 </html>
 '''
 
+
+FLOW_TEMPLATE = r"""<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#16181c);--ink:light-dark(#1d2024,#e6e8eb);--sub:light-dark(#5b626b,#a2a9b3);
+--line:light-dark(#d5d9de,#353a42);--panel:light-dark(#f5f6f8,#1d2025);--band:light-dark(#fafbfc,#1a1c20);
+--hi:light-dark(#1f5fd6,#6ea2ff);
+--green:light-dark(#e3f4e6,#173322);--greenb:light-dark(#2f9a4c,#58c27a);
+--blue:light-dark(#e2ecfb,#18263d);--blueb:light-dark(#2f6fd6,#6ea2ff);
+--yellow:light-dark(#fff2cc,#3d3415);--yellowb:light-dark(#c99a16,#e6c25a);
+--gray:light-dark(#eef0f2,#24282e);--grayb:light-dark(#a4abb5,#6c737e);
+--red:light-dark(#fde4e4,#3d1a1a);--redb:light-dark(#d23c3c,#ef7a7a);
+--purple:light-dark(#efe6fb,#2a1f3d);--purpleb:light-dark(#7b4fd0,#b08cf0);
+--orange:light-dark(#fde9d7,#3d2a17);--orangeb:light-dark(#d9782a,#f0a565);
+--teal:light-dark(#dcf3f1,#163331);--tealb:light-dark(#22958a,#5cc8bd)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif}
+header{padding:18px 24px 12px;border-bottom:1px solid var(--line)}
+h1{font-size:26px;line-height:1.15;margin:0 0 4px}
+header p{margin:0;color:var(--sub);font-size:13px}
+header a{color:var(--hi)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.bar button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:6px 12px;cursor:pointer;min-height:36px}
+.bar button:focus-visible,.nd:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--sub)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:1px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:calc(100vh - 118px)}
+.scroll{overflow:auto;position:relative}
+#flow{position:relative;padding:0 16px 40px}
+#svg{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+.head,.row{display:grid;column-gap:64px}
+.head{position:sticky;top:0;z-index:2;background:var(--bg);padding:12px 0 8px;border-bottom:1px solid var(--line)}
+.head div{font-weight:700;font-size:15px}.head small{display:block;font-weight:400;font-size:12px;color:var(--sub)}
+.row{padding:14px 0;border-bottom:1px solid var(--line)}
+.row:nth-child(odd){background:var(--band)}
+.rl{font-weight:700;font-size:14px;padding-top:6px;cursor:pointer}
+.rl:hover{color:var(--hi)}
+.cell{display:flex;flex-direction:column;gap:8px;position:relative;z-index:1}
+.nd{border:1px solid var(--grayb);background:var(--gray);border-radius:8px;padding:6px 9px;font-size:13px;line-height:1.35;cursor:pointer;text-align:left;color:var(--ink);font-family:inherit;width:100%}
+.nd b{font-weight:600;color:var(--sub);margin-right:4px;font-size:12px}
+.nd.on{outline:2px solid var(--hi);outline-offset:1px}
+.dim .nd:not(.lit){opacity:.28}
+.dim .rl{opacity:.5}
+path{fill:none;stroke:var(--grayb);stroke-width:1.3;opacity:.55}
+path.lit{stroke:var(--hi);stroke-width:2.2;opacity:1}
+.dim path:not(.lit){opacity:.12}
+aside{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:18px 20px 40px}
+aside h2{font-size:19px;line-height:1.3;margin:4px 0 8px}
+aside h2 b{color:var(--sub);font-weight:600;margin-right:6px}
+aside h3,aside h4{font-size:13px;margin:16px 0 6px;color:var(--sub)}
+aside p{margin:6px 0}aside ul,aside ol{margin:6px 0;padding-left:20px}
+aside table{border-collapse:collapse;font-size:13px}aside td,aside th{border:1px solid var(--line);padding:3px 6px}
+aside code{font-size:12px;background:var(--bg);padding:1px 4px;border-radius:4px;overflow-wrap:anywhere}
+aside a{color:var(--hi)}
+.badge{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:999px;padding:1px 8px;margin-right:6px;background:var(--bg)}
+.meta{font-size:12px;color:var(--sub);margin:3px 0}
+.links{margin:10px 0}.links div{font-size:13px;margin:3px 0}
+.hint{color:var(--sub);font-size:13px}
+@media(max-width:900px){main{grid-template-columns:1fr;height:auto}aside{border-left:0;border-top:1px solid var(--line)}.scroll{max-height:70vh}}
+</style>
+</head>
+<body>
+<header>
+<h1>__TITLE__</h1>
+<p>__DESC__ <a href="map.html">木のマップへ</a></p>
+<div class="bar"><button id="clear" type="button">選択を外す</button><span class="legend" id="legend"></span></div>
+</header>
+<main>
+<div class="scroll" id="sc"><div id="flow"><svg id="svg"></svg><div class="head" id="head"></div><div id="rows"></div></div></div>
+<aside id="side"><p class="hint">左の項目を選ぶと、ここに詳細が出ます。分野名を選ぶと、その分野の項目と線が光ります。</p></aside>
+</main>
+<script>
+{
+const D = /*__DATA__*/null;
+document.documentElement.style.setProperty("--cols", D.cols.length);
+document.head.insertAdjacentHTML("beforeend", `<style>.head,.row{grid-template-columns:118px repeat(${D.cols.length},minmax(0,1fr))}#flow{min-width:${150 + D.cols.length * 240}px}</style>`);
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const N = Object.fromEntries(D.items.map(n => [n.id, n]));
+const st = Object.fromEntries(D.statuses.map(s => [s.id, s]));
+const up = {}, down = {};
+D.items.forEach(n => { up[n.id] = []; down[n.id] = []; });
+D.edges.forEach(([a, b]) => { down[a].push(b); up[b].push(a); });
+
+$("legend").innerHTML = D.statuses.map(s => `<span><span class="dot" style="background:var(--${s.color}b)"></span>${esc(s.label)}</span>`).join("");
+$("head").innerHTML = "<div></div>" + D.cols.map(c => `<div>${esc(c.label)}<small>${esc(c.sub)}</small></div>`).join("");
+$("rows").innerHTML = D.rows.map(r => `<div class="row"><div class="rl" data-row="${esc(r.id)}">${esc(r.title)}</div>` +
+  D.cols.map((_, ci) => `<div class="cell">` + D.items.filter(n => n.row === r.id && n.col === ci).map(n => {
+    const s = st[n.status];
+    const sty = s ? `background:var(--${s.color});border-color:var(--${s.color}b)` : "";
+    return `<button type="button" class="nd" id="n-${esc(n.id)}" data-id="${esc(n.id)}" style="${sty}"><b>${esc(n.id)}</b>${esc(n.title)}</button>`;
+  }).join("") + `</div>`).join("") + `</div>`).join("");
+
+const svg = $("svg"), flow = $("flow");
+let paths = [];
+function draw() {
+  const fr = flow.getBoundingClientRect();
+  svg.setAttribute("width", flow.scrollWidth); svg.setAttribute("height", flow.scrollHeight);
+  svg.innerHTML = D.edges.map(([a, b]) => {
+    const ra = $("n-" + a).getBoundingClientRect(), rb = $("n-" + b).getBoundingClientRect();
+    const x1 = ra.right - fr.left, y1 = ra.top + ra.height / 2 - fr.top;
+    const x2 = rb.left - fr.left, y2 = rb.top + rb.height / 2 - fr.top;
+    const dx = Math.max(30, (x2 - x1) / 2);
+    return `<path data-a="${esc(a)}" data-b="${esc(b)}" d="M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}"/>`;
+  }).join("");
+  paths = [...svg.querySelectorAll("path")];
+  mark();
+}
+let lit = null, sel = null;
+function reach(start, g) {
+  const seen = new Set(), st = [...start];
+  while (st.length) { const x = st.pop(); if (seen.has(x)) continue; seen.add(x); g[x].forEach(y => st.push(y)); }
+  return seen;
+}
+function mark() {
+  flow.classList.toggle("dim", !!lit);
+  document.querySelectorAll(".nd").forEach(e => { e.classList.toggle("lit", !!lit && lit.has(e.dataset.id)); e.classList.toggle("on", e.dataset.id === sel); });
+  paths.forEach(p => p.classList.toggle("lit", !!lit && lit.has(p.dataset.a) && lit.has(p.dataset.b)));
+}
+function fieldRows(n) {
+  return D.fields.filter(f => n.fields[f.key]).map(f => `<div class="meta">${esc(f.label)}：${esc(n.fields[f.key])}</div>`).join("");
+}
+const li = id => `<div><a href="#${esc(id)}" data-id="${esc(id)}">${esc(id)}</a> ${esc(N[id].title)}</div>`;
+function select(id) {
+  const n = N[id]; if (!n) return;
+  sel = id;
+  lit = new Set([...reach([id], up), ...reach([id], down)]);
+  const s = st[n.status];
+  $("side").innerHTML = `<h2><b>${esc(n.id)}</b>${esc(n.title)}</h2>` +
+    (s ? `<span class="badge"><span class="dot" style="background:var(--${s.color}b)"></span>${esc(s.label)}</span>` : "") +
+    fieldRows(n) +
+    (up[id].length ? `<h3>${esc(D.up)}</h3><div class="links">${up[id].map(li).join("")}</div>` : "") +
+    (down[id].length ? `<h3>${esc(D.down)}</h3><div class="links">${down[id].map(li).join("")}</div>` : "") +
+    n.html + `<p><a href="map.html#${esc(id)}">木のマップでこの項目を開く</a></p>`;
+  mark();
+  const e = $("n-" + id); if (e && !inView(e)) e.scrollIntoView({block: "center", inline: "nearest"});
+}
+function inView(e) { const r = e.getBoundingClientRect(), s = $("sc").getBoundingClientRect(); return r.top >= s.top && r.bottom <= s.bottom; }
+function selectRow(rid) {
+  sel = null;
+  const ids = D.items.filter(n => n.row === rid).map(n => n.id);
+  lit = new Set(ids);
+  const r = D.rows.find(r => r.id === rid);
+  $("side").innerHTML = `<h2>${esc(r.title)}</h2>` + D.cols.map((c, ci) => {
+    const xs = D.items.filter(n => n.row === rid && n.col === ci);
+    return `<h3>${esc(c.label)}</h3><div class="links">${xs.length ? xs.map(n => li(n.id)).join("") : "<div>なし</div>"}</div>`;
+  }).join("");
+  mark();
+}
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-id]");
+  if (a && N[a.dataset.id]) { e.preventDefault(); history.replaceState(null, "", "#" + a.dataset.id); select(a.dataset.id); return; }
+  const r = e.target.closest("[data-row]");
+  if (r) { selectRow(r.dataset.row); }
+});
+$("clear").addEventListener("click", () => { sel = null; lit = null; history.replaceState(null, "", location.pathname); $("side").innerHTML = '<p class="hint">左の項目を選ぶと、ここに詳細が出ます。</p>'; mark(); });
+addEventListener("hashchange", () => select(decodeURIComponent(location.hash.slice(1))));
+const ro = new ResizeObserver(draw); ro.observe(flow);
+draw();
+if (location.hash) select(decodeURIComponent(location.hash.slice(1)));
+}
+</script>
+</body>
+</html>
+"""
 
 if __name__ == "__main__":
     main()
