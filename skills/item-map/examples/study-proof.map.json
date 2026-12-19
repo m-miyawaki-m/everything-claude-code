@@ -1,0 +1,13 @@
+{
+  "title": "証明の地図",
+  "description": "項目をクリックすると右に詳細が出ます。▸ で開閉。",
+  "statuses": [
+    {"id": "lean", "label": "Lean で書けた", "color": "green"},
+    {"id": "paper", "label": "紙で書ける", "color": "blue"},
+    {"id": "read", "label": "読んで分かった", "color": "yellow"},
+    {"id": "todo", "label": "未着手", "color": "gray"}
+  ],
+  "relations": [{"key": "uses", "label": "使う型・道具", "reverse": "この型を使う定理"}],
+  "fields": [{"key": "source", "label": "出典"}, {"key": "lean", "label": "Lean", "code": true}],
+  "open": ["D"]
+}

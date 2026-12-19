@@ -1,0 +1,13 @@
+{
+  "title": "プロジェクトの地図",
+  "description": "機能・画面・仕組みを木で並べた地図。項目をクリックすると右に詳細が出ます。",
+  "statuses": [
+    {"id": "done", "label": "完成", "color": "green"},
+    {"id": "doing", "label": "作業中", "color": "blue"},
+    {"id": "blocked", "label": "止まっている", "color": "red"},
+    {"id": "todo", "label": "未着手", "color": "gray"}
+  ],
+  "relations": [{"key": "depends", "label": "依存する項目", "reverse": "これに依存する項目"}],
+  "fields": [{"key": "path", "label": "場所", "code": true}, {"key": "issue", "label": "Issue"}],
+  "open": []
+}
